@@ -1,7 +1,7 @@
 # STΔN studio. - ESP32 3D Printer Monitor and Autonomous Desk Companion
 
 [![Release](https://img.shields.io/badge/Release-Phase%202%20Stable-10b981.svg?style=flat-square)]()
-[![Tests](https://img.shields.io/badge/Tests-26%20Passed-brightgreen.svg?style=flat-square)]()
+[![Tests](https://img.shields.io/badge/Tests-29%20Passed-brightgreen.svg?style=flat-square)]()
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP32%20Core%202.0.17-f58220.svg?style=flat-square&logo=platformio)](https://platformio.org/)
 [![Graphics Engine](https://img.shields.io/badge/LovyanGFX-100%20FPS%20DMA-007acc.svg?style=flat-square)]()
 [![Web Platform](https://img.shields.io/badge/PWA-visionOS%20Dark-6366f1.svg?style=flat-square)](https://web-tau-five-60.vercel.app/)
@@ -28,9 +28,12 @@ For the in-depth hardware, wiring, and driver troubleshooting manual, see [docs/
 | **AI Cognitive Cortex** | 🟢 Production | Host / Cloud | NVIDIA NIM (Nemotron & Mistral) | Zero-cold-start inference, thermal sentinels, layer milestone analysis |
 | **Local Admin Server & Proxy** | 🟢 Production | Python 3.10+ | Port 3000, PNA/CORS reverse proxy | Auto-probes ESP32 IP and serves dashboard with zero browser blocks |
 | **Web PWA & RLE Screen Stream** | 🟢 Production | Browser / Vercel | RLE delta compression, WebSockets | visionOS dark UI, live screen mirror, RGB color wheel, D-Pad |
-| **MicroSD FAT File Explorer** | 🟢 Production | ESP32 Core 0 | HSPI (GPIO 13/15/25/26) | Remote SD card file browser, asset management, and OTA updates |
+| **MicroSD FAT File Explorer** | 🟢 Production | ESP32 Core 0 | HSPI (GPIO 13/15/25/26) | Remote SD card file browser, asset management, and Web/ArduinoOTA updates |
+| **Dual OTA Firmware Updates** | 🟢 Production | ESP32 Core 0 | HTTP `/api/system/update` & ArduinoOTA (:3232) | Live upload progress bar in Web UI plus `bambu-desk-monitor` network OTA |
+| **Music Sync RGB LED Mode** | 🟢 Production | ESP32 Core 1 | WS2812B LED Strip (GPIO 27) | Transient beat flash engine with white strobe accent and Core 1 flash guard |
+| **Dynamic Printer IP Discovery** | 🟢 Production | ESP32 Core 0 | Subnet Port-8883 Scan & `/api/printer/ip` | Auto-discovers dynamic Bambu Lab LAN IP and avoids needless TLS handshakes |
 | **Render Cloud Backend** | 🟢 Deployed | Render Cloud | Python 3.11 / FastAPI | 24/7 cloud fallback for AI inference and Spotify token refresh |
-| **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 26 unit tests covering backend APIs, audio rules, asset pipelines & CLI tools |
+| **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 29 unit tests covering backend APIs, audio rules, asset pipelines & CLI tools |
 | **Private Network Access (PNA)** | 🟢 Production | Chrome / Edge | Chromium Security Flags / Script | Seamless cross-origin bypass for public Vercel PWA to private ESP32 IP |
 
 ---
@@ -239,8 +242,9 @@ The ESP32 runs a multi-threaded HTTP server on port 80.
 
 ### System and Management
 - `GET /api/status`: Return WiFi RSSI, free heap, printer connection state, and temperatures.
+- `GET /api/printer/ip` / `POST /api/printer/ip`: Query or override the discovered Bambu Lab printer LAN IP (`{"ip": "192.168.x.x"}`).
 - `POST /api/control/button`: Inject virtual button click (`{"button": "menu"}` or `{"button": "select"}`).
-- `POST /update`: Multipart firmware upload for Web OTA flashing.
+- `POST /api/system/update`: Multipart firmware upload for Web OTA flashing with live progress tracking (alongside `ArduinoOTA` on port `3232`).
 
 ---
 
@@ -325,7 +329,7 @@ pip install -r requirements-dev.txt
 # Run automated test suite
 python run_tests.py
 ```
-This runs 26 unit tests and validates that embedded headers (`src/web_ui.h`) remain perfectly synchronized with source assets (`web/index.html`).
+This runs 29 unit tests and validates that embedded headers (`src/web_ui.h`) remain perfectly synchronized with source assets (`web/index.html`).
 
 ---
 

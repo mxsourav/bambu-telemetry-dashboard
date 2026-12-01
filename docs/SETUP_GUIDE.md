@@ -65,7 +65,7 @@ ST7735 1.8" displays (128×160 or 160×128) are manufactured across various sili
 - **Green Tab / Green Tab 2 / 3**: Expects a 1 to 2 pixel GRAM coordinate offset.
 - **Red Tab**: Standard 0 or 1 pixel offset depending on revision.
 
-In STΔN studio, the display driver is configured directly using `LovyanGFX` inside `src/main.ino` for direct DMA transfers without external header conflicts.
+In STΔN studio, the display driver is configured directly using `LovyanGFX` inside `src/ui.cpp` (`class LGFX`) for direct DMA transfers without external header conflicts.
 
 ---
 
@@ -96,6 +96,9 @@ In STΔN studio, the display driver is configured directly using `LovyanGFX` ins
    ```bash
    pio device monitor -b 115200
    ```
+5. **Wireless OTA Updates (Dual OTA)**:
+   - **Web OTA**: Upload compiled `.bin` firmware via the dashboard (`POST /api/system/update`) with live upload progress tracking.
+   - **ArduinoOTA**: Flash over Wi-Fi on port `3232` targeting hostname `bambu-desk-monitor` (automatically pauses MQTT during flashing).
 
 ---
 
@@ -197,6 +200,7 @@ A 24/7 cloud API gateway is provided in `backend/` to provide AI intelligence an
    ```bash
    python tools/spotify_auth.py
    ```
+   Optional flags: `--ip <esp32_ip>`, `--redirect-uri <uri>`, `--code <auth_code_or_url>`, `--url-only`, and `--timeout <seconds>`.
 4. Complete the authorization in your browser. Refresh tokens are saved to `.spotify_cache.json` for persistent unattended sync.
 
 ---
@@ -238,6 +242,7 @@ python -m unittest discover tests -v
    - `tools/pet_ai_cortex.py`: Validates default configuration keys and interval bounds.
    - `tools/render_doc_images.py`: Tests documentation visual rendering into temporary output directories.
    - `tools/setup_vercel_pna.py`: Verifies PNA URL pattern generation, CLI flags (`--ip`, `--dry-run`, `--skip-ping`), and registry-safe dry-run behavior.
+   - `tools/spotify_auth.py`: Verifies OAuth CLI flags (`--ip`, `--redirect-uri`, `--code`, `--url-only`, `--timeout`), authorization URL construction, and redirect/raw code extraction.
    - `tools/talk_to_pet.py`: Checks CLI argument parser defaults and custom endpoint/timeout flags.
    - `tools/test_push_image.py`: Tests RGB565 little-endian buffer generation and multipart payload structure for OTA display streaming.
 
@@ -248,7 +253,7 @@ python -m unittest discover tests -v
 | Symptom | Cause | Solution |
 |---|---|---|
 | Screen displays white screen | SPI wiring issue or inverted reset | Check GPIO 4 (RESET) and GPIO 2 (DC) connections; verify 3.3V power |
-| Edge static / noise line | GRAM coordinate offset mismatch | Set correct tab flag or adjust offset in `src/main.ino` |
+| Edge static / noise line | GRAM coordinate offset mismatch | Set correct tab flag or adjust offset in `src/ui.cpp` |
 | Web app fails to reach ESP32 | Browser PNA block or wrong IP | Run `AUTO_SETUP_VERCEL.bat` or use `START_ADMIN_PANEL.bat` on localhost |
 | MQTT disconnects from Bambu | TLS certificate or password mismatch | Verify Bambu Lab printer IP, Access Code, and Serial Number in config |
 | Audio beat analyzer high latency | Default audio device mismatch | Verify WASAPI loopback device in Windows Sound settings |
