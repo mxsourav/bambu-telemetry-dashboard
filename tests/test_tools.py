@@ -155,6 +155,55 @@ class ToolsTestCase(unittest.TestCase):
         from tools.setup_vercel_pna import apply_browser_policies
         self.assertEqual(apply_browser_policies(target_ip="192.168.1.42", dry_run=True), 0)
 
+    def test_spotify_auth_parser_defaults_and_custom_args(self):
+        from tools.spotify_auth import build_parser, DEFAULT_DEVICE_IP, REDIRECT_URI, DEFAULT_TIMEOUT
+        defaults = build_parser().parse_args([])
+        self.assertEqual(defaults.ip, DEFAULT_DEVICE_IP)
+        self.assertEqual(defaults.redirect_uri, REDIRECT_URI)
+        self.assertEqual(defaults.timeout, DEFAULT_TIMEOUT)
+        self.assertFalse(defaults.url_only)
+        self.assertIsNone(defaults.code)
+
+        custom = build_parser().parse_args([
+            "--ip", "192.168.137.35",
+            "--redirect-uri", "http://127.0.0.1:8888/callback",
+            "--code", "AQ_TEST_CODE",
+            "--url-only",
+            "--timeout", "7.5",
+        ])
+        self.assertEqual(custom.ip, "192.168.137.35")
+        self.assertEqual(custom.redirect_uri, "http://127.0.0.1:8888/callback")
+        self.assertEqual(custom.code, "AQ_TEST_CODE")
+        self.assertTrue(custom.url_only)
+        self.assertEqual(custom.timeout, 7.5)
+
+    def test_spotify_auth_build_url_and_extract_code(self):
+        from tools.spotify_auth import build_auth_url, extract_auth_code
+        url = build_auth_url(client_id="cid123", redirect_uri="https://example.com/cb", scopes="scope1 scope2")
+        self.assertIn("https://accounts.spotify.com/authorize?", url)
+        self.assertIn("client_id=cid123", url)
+        self.assertIn("response_type=code", url)
+
+        self.assertEqual(
+            extract_auth_code("https://web-tau-five-60.vercel.app/?code=AQ123_xyz&state=abc"),
+            "AQ123_xyz",
+        )
+        self.assertEqual(extract_auth_code("  AQ_RAW_CODE  "), "AQ_RAW_CODE")
+        self.assertIsNone(extract_auth_code("https://web-tau-five-60.vercel.app/?error=access_denied"))
+        self.assertIsNone(extract_auth_code("   "))
+
+    def test_spotify_auth_url_only_cli(self):
+        import io
+        from contextlib import redirect_stdout
+        from tools.spotify_auth import main as spotify_auth_main
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = spotify_auth_main(["--url-only", "--redirect-uri", "http://127.0.0.1:8888/callback"])
+        self.assertEqual(rc, 0)
+        self.assertIn("https://accounts.spotify.com/authorize?", buf.getvalue())
+        self.assertIn("127.0.0.1%3A8888%2Fcallback", buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
