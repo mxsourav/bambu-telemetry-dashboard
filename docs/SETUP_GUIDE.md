@@ -235,7 +235,7 @@ python -m unittest discover tests -v
 
 2. **Developer Tools & Firmware Assets (`tests/test_tools.py`)**:
    - `tools/admin_server.py`: Checks default and custom CLI arguments (`--port`, `--ip`, `--no-browser`) and ESP32 IP probe fallback.
-   - `tools/audio_beat_analyzer.py`: Verifies audio sampling and FFT block/hop constants.
+   - `tools/audio_beat_analyzer.py`: Verifies audio sampling constants, CLI flags (`--ip`, `--no-standalone`, `--no-dashboard`), DSP frame energy/silence tracking, and tempo/genre estimation.
    - `tools/build_web_ui_header.py`: Verifies that the embedded C header `src/web_ui.h` is synchronized with `web/index.html`.
    - `tools/create_delta_icons.py`: Validates isolated RGB icon generation.
    - `tools/gen_pwa_header.py`: Verifies byte conversion and header format for PWA icons.

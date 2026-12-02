@@ -21,9 +21,11 @@ This backend provides a 24/7 cloud API gateway for the Desk Station, enabling cl
 
 ## Endpoints
 
+- `GET /`: Root service status and available endpoint index
 - `GET /api/status`: Health check and system readiness
 - `POST /api/music/classify`: Fast music genre classifier
 - `POST /api/ai/ask`: Direct LLM query endpoint
+- `GET /api/weather`: Open-Meteo current weather proxy (`lat`, `lon`, `city` query params with offline fallback)
 
 ## Local Development & Testing
 
