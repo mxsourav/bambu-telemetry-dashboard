@@ -15,6 +15,7 @@ Captures Windows desktop loopback audio (WASAPI) and performs real-time:
   6. Live streaming to ESP32 Desk Pet (/api/spotify/now and /api/pc/stats)
 """
 
+import argparse
 import os
 import sys
 import time
@@ -430,10 +431,45 @@ class BeatPatternAnalyzer:
 # =====================================================================
 # Standalone CLI Entrypoint
 # =====================================================================
-if __name__ == "__main__":
+def build_parser():
+    parser = argparse.ArgumentParser(
+        description="Real-time WASAPI audio beat pattern & genre analyzer for STΔN Desk Monitor."
+    )
+    parser.add_argument(
+        "target_ip",
+        nargs="?",
+        default=None,
+        help="Optional ESP32 IP address (auto-discovered if omitted).",
+    )
+    parser.add_argument(
+        "--ip",
+        dest="ip_flag",
+        default=None,
+        help="Explicit ESP32 IP address (overrides positional target_ip).",
+    )
+    parser.add_argument(
+        "--no-standalone",
+        action="store_true",
+        help="Disable direct HTTP pushes to /api/pc/stats (analysis only).",
+    )
+    parser.add_argument(
+        "--no-dashboard",
+        action="store_true",
+        help="Disable live ASCII terminal dashboard rendering.",
+    )
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
     if sc is None:
         print("[ERROR] 'soundcard' package not installed. Run: pip install soundcard")
-        sys.exit(1)
-    target_ip = sys.argv[1] if len(sys.argv) > 1 else None
-    analyzer = BeatPatternAnalyzer(esp_ip=target_ip, standalone=True)
-    analyzer.run(print_dashboard=True)
+        return 1
+    target_ip = args.ip_flag or args.target_ip
+    analyzer = BeatPatternAnalyzer(esp_ip=target_ip, standalone=not args.no_standalone)
+    analyzer.run(print_dashboard=not args.no_dashboard)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

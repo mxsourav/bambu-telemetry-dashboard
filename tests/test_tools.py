@@ -204,6 +204,55 @@ class ToolsTestCase(unittest.TestCase):
         self.assertIn("https://accounts.spotify.com/authorize?", buf.getvalue())
         self.assertIn("127.0.0.1%3A8888%2Fcallback", buf.getvalue())
 
+    def test_audio_beat_analyzer_parser_defaults_and_custom_args(self):
+        from tools.audio_beat_analyzer import build_parser
+
+        defaults = build_parser().parse_args([])
+        self.assertIsNone(defaults.target_ip)
+        self.assertIsNone(defaults.ip_flag)
+        self.assertFalse(defaults.no_standalone)
+        self.assertFalse(defaults.no_dashboard)
+
+        custom = build_parser().parse_args(["--ip", "192.168.137.140", "--no-standalone", "--no-dashboard"])
+        self.assertEqual(custom.ip_flag, "192.168.137.140")
+        self.assertTrue(custom.no_standalone)
+        self.assertTrue(custom.no_dashboard)
+
+    def test_audio_beat_analyzer_process_frame_silence_and_sub_bass(self):
+        import numpy as np
+        from tools.audio_beat_analyzer import BeatPatternAnalyzer, SAMPLE_RATE, BLOCK_SIZE
+
+        analyzer = BeatPatternAnalyzer(esp_ip="127.0.0.1", standalone=False)
+        silence = np.zeros(BLOCK_SIZE, dtype=np.float32)
+        analyzer.process_frame(silence)
+        analyzer.last_active_time = 0.0
+        analyzer.process_frame(silence)
+        self.assertFalse(analyzer.is_playing)
+        self.assertEqual(analyzer.current_energy, 0.0)
+
+        t = np.arange(BLOCK_SIZE, dtype=np.float32) / SAMPLE_RATE
+        sub_bass_wave = 0.6 * np.sin(2.0 * np.pi * 60.0 * t)
+        analyzer.process_frame(sub_bass_wave)
+        self.assertTrue(analyzer.is_playing)
+        self.assertGreater(analyzer.current_energy, 0.2)
+        self.assertGreater(analyzer.sub_bass_ratio, 1.0)
+
+    def test_audio_beat_analyzer_estimate_tempo_and_genre_active(self):
+        import numpy as np
+        from tools.audio_beat_analyzer import BeatPatternAnalyzer, SAMPLE_RATE, BLOCK_SIZE, HOP_SIZE
+
+        analyzer = BeatPatternAnalyzer(esp_ip="127.0.0.1", standalone=False)
+        t = np.arange(BLOCK_SIZE, dtype=np.float32) / SAMPLE_RATE
+        kick = 0.7 * np.sin(2.0 * np.pi * 65.0 * t)
+        quiet_pad = 0.02 * np.sin(2.0 * np.pi * 300.0 * t)
+        # ~125 BPM at ~43.066 fps -> beat every ~21 hop frames
+        for frame_idx in range(analyzer.history_len):
+            frame = kick if (frame_idx % 21 == 0) else quiet_pad
+            analyzer.process_frame(frame)
+        analyzer.estimate_tempo_and_genre()
+        self.assertGreater(analyzer.detected_bpm, 0.0)
+        self.assertIn(analyzer.vibe_style, (0, 1, 2, 3, 4, 5))
+
 
 if __name__ == "__main__":
     unittest.main()
