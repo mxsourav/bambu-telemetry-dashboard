@@ -253,6 +253,67 @@ class ToolsTestCase(unittest.TestCase):
         self.assertGreater(analyzer.detected_bpm, 0.0)
         self.assertIn(analyzer.vibe_style, (0, 1, 2, 3, 4, 5))
 
+    def test_pet_ai_cortex_parser_defaults_and_custom_args(self):
+        from tools.pet_ai_cortex import build_parser, DEFAULT_HTTP_PORT
+
+        defaults = build_parser().parse_args([])
+        self.assertIsNone(defaults.ip)
+        self.assertEqual(defaults.port, DEFAULT_HTTP_PORT)
+        self.assertIsNone(defaults.ask)
+        self.assertFalse(defaults.no_prewarm)
+        self.assertFalse(defaults.check_config)
+
+        custom = build_parser().parse_args([
+            "--ip", "192.168.137.42",
+            "--port", "8877",
+            "--no-prewarm",
+            "--check-config",
+            "--ask", "check", "printer", "status",
+        ])
+        self.assertEqual(custom.ip, "192.168.137.42")
+        self.assertEqual(custom.port, 8877)
+        self.assertTrue(custom.no_prewarm)
+        self.assertTrue(custom.check_config)
+        self.assertEqual(custom.ask, ["check", "printer", "status"])
+
+    def test_pet_ai_cortex_sanitize_and_extract_json(self):
+        from tools.pet_ai_cortex import sanitize_display_text, extract_json_object
+
+        cleaned = sanitize_display_text("  STAN \u2014 Online \u2605 \U0001f680  ")
+        self.assertEqual(cleaned, "STAN - Online")
+        self.assertEqual(sanitize_display_text("A \u2013 B"), "A - B")
+
+        parsed = extract_json_object('```json\n{"mood": "happy", "reply": "All good"}\n```')
+        self.assertEqual(parsed, {"mood": "happy", "reply": "All good"})
+        self.assertIsNone(extract_json_object("no json here"))
+        self.assertIsNone(extract_json_object(""))
+
+    def test_pet_ai_cortex_offline_reflex_genre_and_check_config(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from tools.pet_ai_cortex import PetAICortex, main as cortex_main
+
+        cortex = PetAICortex(esp_ip="127.0.0.1", prewarm=False)
+        cortex.cfg["nvidia_api_key"] = ""
+        cortex.cfg["dahl_api_key"] = ""
+
+        resp = cortex.generate_response("How is the print?")
+        self.assertEqual(resp["_provider"], "local_reflex")
+        self.assertEqual(resp["mood"], "calm")
+        self.assertEqual(cortex.classify_song_genre("Aleemrk", "Cold Hours"), "Ballad")
+        self.assertEqual(cortex.classify_song_genre("Aleemrk", "Advice"), "Hip-Hop/Rap")
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = cortex_main(["--check-config", "--ip", "127.0.0.1", "--port", "9090"])
+        self.assertEqual(rc, 0)
+        summary = json.loads(buf.getvalue())
+        self.assertEqual(summary["esp_ip"], "127.0.0.1")
+        self.assertEqual(summary["port"], 9090)
+        self.assertNotIn("nvidia_api_key", summary)
+        self.assertIn("nvidia_key_configured", summary)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,6 +27,7 @@ import sys
 import time
 import json
 import re
+import argparse
 import ctypes
 import socket
 import threading
@@ -36,6 +37,30 @@ import urllib.error
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import requests
 from requests.adapters import HTTPAdapter
+
+DEFAULT_HTTP_PORT = 8765
+DEFAULT_ESP_IP = "192.168.137.35"
+
+
+def sanitize_display_text(text):
+    """Strip emojis/symbols and replace em/en dashes with ASCII hyphens."""
+    cleaned = re.sub(r'[\U00010000-\U0010ffff\u2600-\u27bf]', '', str(text or ''))
+    return cleaned.replace('\u2014', '-').replace('\u2013', '-').strip()
+
+
+def extract_json_object(text):
+    """Extract and parse the outermost JSON object from an LLM response string."""
+    if not text:
+        return None
+    text = text.strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        try:
+            return json.loads(text[start:end + 1])
+        except Exception:
+            pass
+    return None
 
 # =====================================================================
 # Windows User Idle Detection (ctypes)
@@ -94,9 +119,15 @@ CONFIG = load_config()
 
 
 class PetAICortex:
-    def __init__(self, esp_ip=None):
-        self.esp_ip = esp_ip or self.discover_esp_ip()
+    def __init__(self, esp_ip=None, prewarm=True):
+        self.esp_ip = esp_ip or os.environ.get("ESP32_IP") or self.discover_esp_ip()
         self.cfg = load_config()
+        self.nim_key = self.cfg.get("nvidia_api_key", "")
+        self.primary_reflex_model = self.cfg.get("primary_reflex_model", "nvidia/nemotron-3.5-bolt-e4b")
+        self.nim_base = self.cfg.get("nvidia_base_url", "https://integrate.api.nvidia.com/v1")
+        self.dahl_key = self.cfg.get("dahl_api_key", "")
+        self.dahl_flash_model = self.cfg.get("dahl_flash_model", "zai-org/GLM-5.3-Flash")
+        self.dahl_base = self.cfg.get("dahl_base_url", "https://inference.dahl.global/v1")
         self.running = False
         self.lock = threading.Lock()
 
@@ -121,9 +152,10 @@ class PetAICortex:
         self.session.mount("https://", adapter)
         self.session.mount("http://", adapter)
 
-        # Pre-warm models asynchronously
+        # Pre-warm models asynchronously when configured
         self.is_warm = False
-        threading.Thread(target=self._prewarm_all_providers, daemon=True).start()
+        if prewarm and self.cfg.get("nvidia_api_key"):
+            threading.Thread(target=self._prewarm_all_providers, daemon=True).start()
 
     def discover_esp_ip(self):
         """Auto-discover ESP32 IP via ARP cache or default fallback."""
@@ -247,12 +279,15 @@ class PetAICortex:
                 t0 = time.time()
                 if provider == "nvidia":
                     url = f"{self.cfg['nvidia_base_url']}/chat/completions"
-                    key = self.cfg["nvidia_api_key"]
+                    key = self.cfg.get("nvidia_api_key", "")
                     max_tok = 220
                 else:
                     url = f"{self.cfg['dahl_base_url']}/chat/completions"
-                    key = self.cfg["dahl_api_key"]
+                    key = self.cfg.get("dahl_api_key", "")
                     max_tok = 400
+
+                if not key:
+                    continue
 
                 payload = {
                     "model": model,
@@ -295,32 +330,17 @@ class PetAICortex:
         }
 
     def _extract_json(self, text):
-        if not text:
-            return None
-        text = text.strip()
-        start = text.find("{")
-        end = text.rfind("}")
-        if start != -1 and end != -1 and end > start:
-            try:
-                return json.loads(text[start:end + 1])
-            except Exception:
-                pass
-        return None
+        return extract_json_object(text)
 
     # =====================================================================
     # Physical Pet Display & Voice Actuation
     # =====================================================================
     def actuate(self, ai_output):
         """Actuate physical desk pet: screen banner, facial expression morph, and voice."""
-        title = ai_output.get("thought_title", "STAN * THOUGHT")
-        display_msg = ai_output.get("display_msg", "")
-        mood = ai_output.get("mood", "neutral").lower()
-        speech = ai_output.get("speech", "")
-
-        # Strict Dieter Rams formatting: eliminate all emojis and em dashes
-        title = re.sub(r'[\U00010000-\U0010ffff\u2600-\u27bf]', '', str(title)).replace('-', '-').replace('-', '-').strip()
-        display_msg = re.sub(r'[\U00010000-\U0010ffff\u2600-\u27bf]', '', str(display_msg)).replace('-', '-').replace('-', '-').strip()
-        speech = re.sub(r'[\U00010000-\U0010ffff\u2600-\u27bf]', '', str(speech)).replace('-', '-').replace('-', '-').strip()
+        title = sanitize_display_text(ai_output.get("thought_title", "STAN * THOUGHT"))
+        display_msg = sanitize_display_text(ai_output.get("display_msg", ""))
+        mood = str(ai_output.get("mood", "neutral")).lower()
+        speech = sanitize_display_text(ai_output.get("speech", ""))
 
         print(f"\n[ACTUATE] Title: '{title}' | Msg: '{display_msg}' | Mood: {mood} | ({ai_output.get('_provider')}: {ai_output.get('_latency_s')}s)")
         if ai_output.get("reply"):
@@ -697,7 +717,14 @@ class PetAICortex:
                     if os.path.exists(fpath):
                         with open(fpath, "rb") as f:
                             content = f.read()
-                        ctype = "application/javascript" if clean_path.endswith(".js") else ("image/svg+xml" if clean_path.endswith(".svg") else "application/json")
+                        if clean_path.endswith(".js"):
+                            ctype = "application/javascript"
+                        elif clean_path.endswith(".svg"):
+                            ctype = "image/svg+xml"
+                        elif clean_path.endswith(".png"):
+                            ctype = "image/png"
+                        else:
+                            ctype = "application/json"
                         self.send_response(200)
                         self.send_header("Content-Type", ctype)
                         self.send_header("Access-Control-Allow-Origin", "*")
@@ -896,10 +923,10 @@ class PetAICortex:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         print(f"[AI CORTEX] Local HTTP API active at http://127.0.0.1:{port}/api/ai/ask")
 
-    def run(self):
+    def run(self, port=DEFAULT_HTTP_PORT):
         self.running = True
         print("[AI CORTEX] Starting Autonomous Cognitive Brain...")
-        self.start_http_api(port=8765)
+        self.start_http_api(port=port)
         threading.Thread(target=self._keep_alive_loop, daemon=True).start()
 
         print("[AI CORTEX] STAN Living Consciousness Online. Observing desk & presence...\n")
@@ -934,11 +961,70 @@ class PetAICortex:
             self.running = False
 
 
-if __name__ == "__main__":
-    cortex = PetAICortex()
-    if len(sys.argv) > 1 and sys.argv[1] == "--ask":
-        query = " ".join(sys.argv[2:]) if len(sys.argv) > 2 else "Status report"
+def build_parser():
+    """Build CLI argument parser for Pet AI Cortex."""
+    parser = argparse.ArgumentParser(
+        description="STΔN Autonomous AI Cognitive Brain & Local HTTP API."
+    )
+    parser.add_argument(
+        "--ip",
+        default=None,
+        help="Override target ESP32 IP address (skips ARP/subnet discovery).",
+    )
+    parser.add_argument(
+        "--port", "-p",
+        type=int,
+        default=DEFAULT_HTTP_PORT,
+        help=f"Local HTTP API port (default: {DEFAULT_HTTP_PORT}).",
+    )
+    parser.add_argument(
+        "--ask",
+        nargs="+",
+        metavar="WORD",
+        help="Ask STAN a single question, actuate response, and exit.",
+    )
+    parser.add_argument(
+        "--no-prewarm",
+        action="store_true",
+        help="Skip background LLM provider pre-warming on startup.",
+    )
+    parser.add_argument(
+        "--check-config",
+        action="store_true",
+        help="Print sanitized configuration summary and exit without starting server.",
+    )
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    if args.check_config:
+        cfg = load_config()
+        summary = {
+            "esp_ip": args.ip or os.environ.get("ESP32_IP") or DEFAULT_ESP_IP,
+            "port": args.port,
+            "nvidia_base_url": cfg.get("nvidia_base_url"),
+            "primary_reflex_model": cfg.get("primary_reflex_model"),
+            "nvidia_key_configured": bool(cfg.get("nvidia_api_key")),
+            "dahl_base_url": cfg.get("dahl_base_url"),
+            "dahl_flash_model": cfg.get("dahl_flash_model"),
+            "dahl_key_configured": bool(cfg.get("dahl_api_key")),
+            "idle_sleep_seconds": cfg.get("idle_sleep_seconds"),
+            "thought_interval_seconds": cfg.get("thought_interval_seconds"),
+        }
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    cortex = PetAICortex(esp_ip=args.ip, prewarm=not args.no_prewarm)
+    if args.ask:
+        query = " ".join(args.ask)
         out = cortex.generate_response(query, prefer_deep_cognition=True)
         cortex.actuate(out)
-    else:
-        cortex.run()
+        return 0
+
+    cortex.run(port=args.port)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
