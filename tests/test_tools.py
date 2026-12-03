@@ -314,6 +314,122 @@ class ToolsTestCase(unittest.TestCase):
         self.assertNotIn("nvidia_api_key", summary)
         self.assertIn("nvidia_key_configured", summary)
 
+    def test_spotify_desk_sync_parser_defaults_and_custom_args(self):
+        from tools.spotify_desk_sync import build_parser
+
+        defaults = build_parser().parse_args([])
+        self.assertIsNone(defaults.ip)
+        self.assertFalse(defaults.no_audio)
+        self.assertFalse(defaults.no_ai)
+        self.assertFalse(defaults.no_telemetry)
+        self.assertIsNone(defaults.classify)
+        self.assertFalse(defaults.check_config)
+
+        custom = build_parser().parse_args([
+            "--ip", "192.168.137.55",
+            "--no-audio",
+            "--no-ai",
+            "--no-telemetry",
+            "--check-config",
+            "--classify", "Aleemrk", "Cold Hours",
+        ])
+        self.assertEqual(custom.ip, "192.168.137.55")
+        self.assertTrue(custom.no_audio)
+        self.assertTrue(custom.no_ai)
+        self.assertTrue(custom.no_telemetry)
+        self.assertTrue(custom.check_config)
+        self.assertEqual(custom.classify, ["Aleemrk", "Cold Hours"])
+
+    def test_spotify_desk_sync_classify_clean_and_led_colors(self):
+        from tools.spotify_desk_sync import (
+            clean_music_meta,
+            classify_track_genre,
+            get_genre_led_color,
+            track_energy,
+        )
+
+        self.assertEqual(clean_music_meta("Spotify", "Waiting for music..."), ("", "", ""))
+
+        artist, title, genre = clean_music_meta("YouTube", "Linkin Park - Numb (Official Video) | Warner Records")
+        self.assertEqual(artist, "Linkin Park")
+        self.assertEqual(title, "Numb")
+        self.assertEqual(genre, "Rock")
+
+        self.assertEqual(classify_track_genre("Aleemrk", "Cold Hours"), "Ballad")
+        self.assertEqual(classify_track_genre("Aleemrk", "Advice"), "Hip-Hop/Rap")
+        self.assertEqual(classify_track_genre("DJ Snake", "Taki Taki (Remix)"), "EDM")
+        self.assertEqual(classify_track_genre("Lofi Girl", "Study Beats"), "Lofi")
+
+        self.assertEqual(get_genre_led_color("Ballad"), (20, 70, 255))
+        self.assertEqual(get_genre_led_color("Rock"), (255, 20, 20))
+        self.assertEqual(get_genre_led_color("EDM"), (240, 30, 200))
+        self.assertEqual(get_genre_led_color("Hip-Hop/Rap"), (140, 30, 255))
+        self.assertEqual(get_genre_led_color("Lofi"), (255, 120, 35))
+        self.assertEqual(get_genre_led_color("Pop"), (255, 180, 35))
+
+        energy = track_energy("Linkin Park", "Numb")
+        self.assertGreaterEqual(energy, 0.3)
+        self.assertLessEqual(energy, 0.9)
+
+    def test_spotify_desk_sync_parse_media_line_and_smart_art(self):
+        from PIL import Image
+        from tools.spotify_desk_sync import parse_media_line, process_smart_art, extract_vibrant_rgb
+
+        self.assertIsNone(parse_media_line(""))
+        self.assertIsNone(parse_media_line("IDLE"))
+        self.assertIsNone(parse_media_line("MALFORMED"))
+
+        parsed = parse_media_line("THUMB::PLAY::MC Stan::::Ek Din Pyaar::::12500.4::::180000")
+        self.assertEqual(parsed, {
+            "has_thumb": True,
+            "is_playing": True,
+            "raw_artist": "MC Stan",
+            "raw_title": "Ek Din Pyaar",
+            "pos_ms": 12500,
+            "dur_ms": 180000,
+        })
+
+        paused = parse_media_line("NONE::PAUSE::Adele::::Hello::::bad_pos::bad_dur")
+        self.assertFalse(paused["has_thumb"])
+        self.assertFalse(paused["is_playing"])
+        self.assertEqual(paused["pos_ms"], 0)
+        self.assertEqual(paused["dur_ms"], 0)
+
+        for size in [(320, 180), (200, 200), (120, 240)]:
+            img = Image.new("RGB", size, (40, 180, 220))
+            fitted = process_smart_art(img)
+            self.assertEqual(fitted.size, (160, 128))
+
+        rgb = extract_vibrant_rgb(Image.new("RGB", (64, 64), (220, 40, 60)))
+        self.assertEqual(len(rgb), 3)
+
+    def test_spotify_desk_sync_cli_check_config_and_classify(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from tools.spotify_desk_sync import main as desk_sync_main
+
+        cfg_buf = io.StringIO()
+        with redirect_stdout(cfg_buf):
+            rc = desk_sync_main(["--check-config", "--ip", "127.0.0.1", "--no-audio", "--no-ai", "--no-telemetry"])
+        self.assertEqual(rc, 0)
+        cfg = json.loads(cfg_buf.getvalue())
+        self.assertEqual(cfg["device_ip"], "127.0.0.1")
+        self.assertFalse(cfg["audio_enabled"])
+        self.assertFalse(cfg["ai_enabled"])
+        self.assertFalse(cfg["telemetry_enabled"])
+        self.assertTrue(cfg["ps_script_exists"])
+
+        cls_buf = io.StringIO()
+        with redirect_stdout(cls_buf):
+            rc = desk_sync_main(["--classify", "Aleemrk", "Cold Hours (Official Audio)"])
+        self.assertEqual(rc, 0)
+        cls = json.loads(cls_buf.getvalue())
+        self.assertEqual(cls["artist"], "Aleemrk")
+        self.assertEqual(cls["title"], "Cold Hours")
+        self.assertEqual(cls["genre"], "Ballad")
+        self.assertEqual(cls["led_rgb"], [20, 70, 255])
+
 
 if __name__ == "__main__":
     unittest.main()

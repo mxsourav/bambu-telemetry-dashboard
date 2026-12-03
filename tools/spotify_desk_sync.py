@@ -10,6 +10,7 @@ Features:
 4. Auto-reconnect and crash resilience.
 =============================================================================
 """
+import argparse
 import time
 import requests
 import subprocess
@@ -21,15 +22,25 @@ tools_dir = os.path.dirname(os.path.abspath(__file__))
 if tools_dir not in sys.path:
     sys.path.insert(0, tools_dir)
 
-# Ensure stdout and stderr exist even under pythonw.exe
+DEFAULT_DEVICE_IP = "192.168.137.35"
+DEFAULT_CANDIDATE_IPS = ["192.168.137.35", "192.168.137.171", "192.168.0.154"]
 LOG_FILE_PATH = os.path.join(tools_dir, "desk_sync.log")
-if sys.stdout is None:
-    try:
-        log_fp = open(LOG_FILE_PATH, "a", encoding="utf-8", buffering=1)
-        sys.stdout = log_fp
-        sys.stderr = log_fp
-    except Exception:
-        pass
+
+
+def configure_headless_logging(log_path=LOG_FILE_PATH):
+    """Redirect stdout/stderr to a log file when running headless (e.g. pythonw.exe)."""
+    if sys.stdout is None or sys.stderr is None:
+        try:
+            log_fp = open(log_path, "a", encoding="utf-8", buffering=1)
+            if sys.stdout is None:
+                sys.stdout = log_fp
+            if sys.stderr is None:
+                sys.stderr = log_fp
+        except Exception:
+            pass
+
+
+configure_headless_logging()
 
 import json
 import urllib.request
@@ -39,9 +50,15 @@ import threading
 import psutil
 from PIL import Image, ImageOps, ImageFilter
 
-def find_device_ip():
+DEVICE_IP = os.environ.get("DEVICE_IP", "") or os.environ.get("ESP32_IP", "") or DEFAULT_DEVICE_IP
+
+
+def find_device_ip(candidates=None):
+    """Probe the current target, ARP cache, and candidate IPs for an active ESP32."""
     global DEVICE_IP
-    if 'DEVICE_IP' in globals() and DEVICE_IP:
+    probe_list = list(candidates) if candidates is not None else list(DEFAULT_CANDIDATE_IPS)
+
+    if candidates is None and DEVICE_IP:
         try:
             with urllib.request.urlopen(f"http://{DEVICE_IP}/api/status", timeout=0.4) as r:
                 if r.status == 200:
@@ -49,26 +66,27 @@ def find_device_ip():
         except Exception:
             pass
 
-    # Check ARP table for ESP32 MAC address
-    try:
-        out = subprocess.check_output("arp -a", shell=True).decode()
-        for line in out.splitlines():
-            if "b0-cb-d8-0a-a9-54" in line.lower():
-                parts = line.split()
-                if parts:
-                    cand = parts[0]
-                    try:
-                        with urllib.request.urlopen(f"http://{cand}/api/status", timeout=0.5) as r:
-                            if r.status == 200:
-                                DEVICE_IP = cand
-                                return cand
-                    except Exception:
-                        DEVICE_IP = cand
-                        return cand
-    except Exception:
-        pass
+    # Check ARP table for ESP32 MAC address only when using default discovery
+    if candidates is None:
+        try:
+            out = subprocess.check_output("arp -a", shell=True).decode(errors="ignore")
+            for line in out.splitlines():
+                if "b0-cb-d8-0a-a9-54" in line.lower():
+                    parts = line.split()
+                    if parts:
+                        cand = parts[0]
+                        try:
+                            with urllib.request.urlopen(f"http://{cand}/api/status", timeout=0.5) as r:
+                                if r.status == 200:
+                                    DEVICE_IP = cand
+                                    return cand
+                        except Exception:
+                            DEVICE_IP = cand
+                            return cand
+        except Exception:
+            pass
 
-    for ip in ["192.168.137.35", "192.168.137.171", "192.168.0.154"]:
+    for ip in probe_list:
         try:
             with urllib.request.urlopen(f"http://{ip}/api/status", timeout=0.5) as r:
                 if r.status == 200:
@@ -77,11 +95,9 @@ def find_device_ip():
         except Exception:
             pass
 
-    if 'DEVICE_IP' not in globals() or not DEVICE_IP:
-        DEVICE_IP = "192.168.137.35"
+    if not DEVICE_IP:
+        DEVICE_IP = DEFAULT_DEVICE_IP
     return DEVICE_IP
-
-DEVICE_IP = os.environ.get("DEVICE_IP", "") or find_device_ip()
 
 def get_url(path):
     global DEVICE_IP
@@ -259,7 +275,7 @@ def clean_music_meta(artist, title):
         return artist or "", "", ""
 
     # Filter out dummy stream noise
-    if title in ["Spotify - Unknown", "Unknown", "Waiting for music..."]:
+    if title.strip() in ["Spotify - Unknown", "Unknown", "Waiting for music..."]:
         return "", "", ""
 
     # 1. Detect genre using the comprehensive classifier
@@ -270,13 +286,16 @@ def clean_music_meta(artist, title):
     chosen_title = title
     if len(segments) > 1:
         def seg_score(s):
-            ascii_chars = sum(1 for c in s if 32 <= ord(c) <= 126)
-            total = max(1, len(s))
+            core = re.sub(r'[\(\[\{].*?[\)\]\}]', '', s).strip()
+            if not core:
+                return -10.0
+            ascii_chars = sum(1 for c in core if 32 <= ord(c) <= 126)
+            total = max(1, len(core))
             ratio = ascii_chars / total
-            low = s.lower()
+            low = core.lower()
             if any(t in low for t in ["official video", "lyric video", "full song", "bangla new song", "hindi song", "video 202", "audio 202", "@"]):
                 return -10.0
-            return ratio * 10.0 + min(len(s), 25)
+            return ratio * 10.0 + min(len(core), 25)
 
         best = max(segments, key=seg_score)
         if seg_score(best) > 0:
@@ -334,21 +353,11 @@ g_music_genre = ""
 PS_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "get_media.ps1")
 THUMB_RAW_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "current_thumb_raw.dat")
 THUMB_JPEG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "current_thumb.jpg")
-LOG_FILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "desk_sync.log")
 
 # HTTP session with connection pooling
 http_session = requests.Session()
 adapter = requests.adapters.HTTPAdapter(pool_connections=5, pool_maxsize=10, max_retries=1)
 http_session.mount("http://", adapter)
-
-# Redirect output if running without console
-if sys.stdout is None or not sys.stdout.isatty():
-    try:
-        log_fp = open(LOG_FILE_PATH, "a", encoding="utf-8", buffering=1)
-        sys.stdout = log_fp
-        sys.stderr = log_fp
-    except Exception:
-        pass
 
 def fetch_itunes_artwork(artist, title):
     try:
@@ -771,36 +780,153 @@ def async_lookup_genre(artist, title, current_track_id, track_lock, pos_ms=0, du
     except Exception as e:
         print(f"  [GENRE LOOKUP ERROR] {e}")
 
-def main():
-    global g_music_energy, g_music_genre
+def parse_media_line(line):
+    """Parse a single line from get_media.ps1 stream into structured track fields."""
+    stripped = (line or "").strip()
+    if not stripped or stripped == "IDLE":
+        return None
+    parts = stripped.split("::::")
+    if len(parts) < 2:
+        return None
+    prefix_parts = parts[0].split("::")
+    has_thumb = prefix_parts[0] == "THUMB"
+    is_playing = prefix_parts[1] == "PLAY" if len(prefix_parts) >= 2 else True
+    raw_artist = prefix_parts[2].strip() if len(prefix_parts) >= 3 else prefix_parts[-1].strip()
+    raw_title = parts[1].strip()
+    try:
+        pos_ms = int(float(parts[2])) if len(parts) >= 3 else 0
+    except Exception:
+        pos_ms = 0
+    try:
+        dur_ms = int(float(parts[3])) if len(parts) >= 4 else 0
+    except Exception:
+        dur_ms = 0
+    return {
+        "has_thumb": has_thumb,
+        "is_playing": is_playing,
+        "raw_artist": raw_artist,
+        "raw_title": raw_title,
+        "pos_ms": pos_ms,
+        "dur_ms": dur_ms,
+    }
+
+
+def build_parser():
+    """Build CLI argument parser for Spotify & Media Desk Station Sync."""
+    parser = argparse.ArgumentParser(
+        description="STΔN studio Spotify & Media Desk Station Sync daemon."
+    )
+    parser.add_argument(
+        "--ip",
+        default=None,
+        help="Override target ESP32 IP address (skips ARP/subnet discovery).",
+    )
+    parser.add_argument(
+        "--no-audio",
+        action="store_true",
+        help="Disable background WASAPI real-time audio beat analyzer.",
+    )
+    parser.add_argument(
+        "--no-ai",
+        action="store_true",
+        help="Disable background Pet AI Cortex cognitive sentinel.",
+    )
+    parser.add_argument(
+        "--no-telemetry",
+        action="store_true",
+        help="Disable background PC hardware telemetry & weather loop.",
+    )
+    parser.add_argument(
+        "--classify",
+        nargs=2,
+        metavar=("ARTIST", "TITLE"),
+        help="Classify a track (metadata cleanup, genre, energy, LED RGB) as JSON and exit.",
+    )
+    parser.add_argument(
+        "--check-config",
+        action="store_true",
+        help="Print resolved paths and daemon configuration as JSON and exit.",
+    )
+    return parser
+
+
+def main(argv=None):
+    global DEVICE_IP, g_music_energy, g_music_genre, g_audio_analyzer, g_ai_cortex
+
+    args = build_parser().parse_args(argv)
+
+    if args.ip:
+        DEVICE_IP = args.ip
+    elif not (os.environ.get("DEVICE_IP") or os.environ.get("ESP32_IP")):
+        if not args.check_config and not args.classify:
+            find_device_ip()
+
+    if args.check_config:
+        summary = {
+            "device_ip": DEVICE_IP,
+            "ps_script": PS_SCRIPT,
+            "ps_script_exists": os.path.exists(PS_SCRIPT),
+            "genre_cache_file": GENRE_CACHE_FILE,
+            "cached_genres": len(g_genre_cache),
+            "log_file": LOG_FILE_PATH,
+            "audio_enabled": not args.no_audio,
+            "ai_enabled": not args.no_ai,
+            "telemetry_enabled": not args.no_telemetry,
+        }
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    if args.classify:
+        raw_artist, raw_title = args.classify
+        clean_artist, clean_title, genre = clean_music_meta(raw_artist, raw_title)
+        resolved_genre = genre or "Pop"
+        led_rgb = list(get_genre_led_color(resolved_genre))
+        result = {
+            "artist": clean_artist,
+            "title": clean_title,
+            "genre": resolved_genre,
+            "energy": track_energy(clean_artist, clean_title),
+            "led_rgb": led_rgb,
+        }
+        print(json.dumps(result, indent=2))
+        return 0
+
+    configure_headless_logging()
+
     print("=" * 65)
     print(" STΔN studio. Spotify & Media Desk Station Sync (Low-Latency Native)")
     print(f" Target Device: http://{DEVICE_IP}/")
-    print(" PC Hardware Telemetry & Weather Sync: Active (2s interval)")
+    print(f" PC Hardware Telemetry & Weather Sync: {'Disabled' if args.no_telemetry else 'Active (2s interval)'}")
     print(" Listening for music playing on your PC...")
     print("=" * 65)
 
     # Launch background real-time Audio Beat Pattern & Genre Analyzer
-    global g_audio_analyzer, g_ai_cortex
-    try:
-        from audio_beat_analyzer import BeatPatternAnalyzer
-        g_audio_analyzer = BeatPatternAnalyzer(esp_ip=DEVICE_IP)
-        threading.Thread(target=g_audio_analyzer.run, kwargs={"print_dashboard": False}, daemon=True).start()
-        print(" Real-Time Audio Beat Pattern Analyzer: Active (WASAPI Loopback)")
-    except Exception as e:
-        print(f" Real-Time Audio Beat Pattern Analyzer: Inactive ({e})")
+    if not args.no_audio:
+        try:
+            from audio_beat_analyzer import BeatPatternAnalyzer
+            g_audio_analyzer = BeatPatternAnalyzer(esp_ip=DEVICE_IP)
+            threading.Thread(target=g_audio_analyzer.run, kwargs={"print_dashboard": False}, daemon=True).start()
+            print(" Real-Time Audio Beat Pattern Analyzer: Active (WASAPI Loopback)")
+        except Exception as e:
+            print(f" Real-Time Audio Beat Pattern Analyzer: Inactive ({e})")
+    else:
+        print(" Real-Time Audio Beat Pattern Analyzer: Disabled (--no-audio)")
 
     # Launch background Autonomous AI Cognitive Sentinel (NVIDIA NIM)
-    try:
-        from pet_ai_cortex import PetAICortex
-        g_ai_cortex = PetAICortex(esp_ip=DEVICE_IP)
-        threading.Thread(target=g_ai_cortex.run, daemon=True).start()
-        print(" Autonomous AI Cognitive Sentinel: Active (NVIDIA NIM Zero Cold-Start)")
-    except Exception as e:
-        print(f" Autonomous AI Cognitive Sentinel: Inactive ({e})")
+    if not args.no_ai:
+        try:
+            from pet_ai_cortex import PetAICortex
+            g_ai_cortex = PetAICortex(esp_ip=DEVICE_IP)
+            threading.Thread(target=g_ai_cortex.run, daemon=True).start()
+            print(" Autonomous AI Cognitive Sentinel: Active (NVIDIA NIM Zero Cold-Start)")
+        except Exception as e:
+            print(f" Autonomous AI Cognitive Sentinel: Inactive ({e})")
+    else:
+        print(" Autonomous AI Cognitive Sentinel: Disabled (--no-ai)")
 
     # Launch background PC Telemetry & Weather thread
-    threading.Thread(target=pc_telemetry_loop, daemon=True).start()
+    if not args.no_telemetry:
+        threading.Thread(target=pc_telemetry_loop, daemon=True).start()
 
     last_track_id = ""
     last_art_track = ""
@@ -836,23 +962,14 @@ def main():
                 continue
             idle_count = 0
 
-            parts = line.split("::::")
-            if len(parts) >= 2:
-                prefix_parts = parts[0].split("::")
-                has_thumb = prefix_parts[0] == "THUMB"
-                is_playing = prefix_parts[1] == "PLAY" if len(prefix_parts) >= 2 else True
-                raw_artist = prefix_parts[2].strip() if len(prefix_parts) >= 3 else prefix_parts[-1].strip()
-                raw_title = parts[1].strip()
-
-                try:
-                    pos_ms = int(float(parts[2])) if len(parts) >= 3 else 0
-                except Exception:
-                    pos_ms = 0
-
-                try:
-                    dur_ms = int(float(parts[3])) if len(parts) >= 4 else 0
-                except Exception:
-                    dur_ms = 0
+            parsed = parse_media_line(line)
+            if parsed:
+                has_thumb = parsed["has_thumb"]
+                is_playing = parsed["is_playing"]
+                raw_artist = parsed["raw_artist"]
+                raw_title = parsed["raw_title"]
+                pos_ms = parsed["pos_ms"]
+                dur_ms = parsed["dur_ms"]
 
                 artist, title, genre_hint = clean_music_meta(raw_artist, raw_title)
                 if not title:
@@ -900,19 +1017,11 @@ def main():
                         # Non-blocking background art upload so the timeline stream never hangs
                         if has_thumb and os.path.exists(THUMB_RAW_PATH):
                             threading.Thread(target=upload_album_art, args=(THUMB_RAW_PATH,), daemon=True).start()
-                            t = threading.Thread(
-                                target=async_fetch_hd_art,
-                                args=(artist, title, track_id, track_lock),
-                                daemon=True
-                            )
-                            t.start()
-                        else:
-                            t = threading.Thread(
-                                target=async_fetch_hd_art,
-                                args=(artist, title, track_id, track_lock),
-                                daemon=True
-                            )
-                            t.start()
+                        threading.Thread(
+                            target=async_fetch_hd_art,
+                            args=(artist, title, track_id, track_lock),
+                            daemon=True
+                        ).start()
                 else:
                     # Update live progress bar and play/pause state regularly so ESP32 keepalive stays active
                     if is_playing and (now_ts - last_push_time >= 1.8):
@@ -923,10 +1032,11 @@ def main():
             print("\nExiting Desk Sync.")
             if ps_proc:
                 ps_proc.terminate()
-            sys.exit(0)
+            return 0
         except Exception as e:
             print(f"[LOOP ERROR] {e}")
             time.sleep(1.0)
 
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
