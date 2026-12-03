@@ -1,7 +1,7 @@
 # STΔN studio. - ESP32 3D Printer Monitor and Autonomous Desk Companion
 
 [![Release](https://img.shields.io/badge/Release-Phase%202%20Stable-10b981.svg?style=flat-square)]()
-[![Tests](https://img.shields.io/badge/Tests-32%20Passed-brightgreen.svg?style=flat-square)]()
+[![Tests](https://img.shields.io/badge/Tests-35%20Passed-brightgreen.svg?style=flat-square)]()
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP32%20Core%202.0.17-f58220.svg?style=flat-square&logo=platformio)](https://platformio.org/)
 [![Graphics Engine](https://img.shields.io/badge/LovyanGFX-100%20FPS%20DMA-007acc.svg?style=flat-square)]()
 [![Web Platform](https://img.shields.io/badge/PWA-visionOS%20Dark-6366f1.svg?style=flat-square)](https://web-tau-five-60.vercel.app/)
@@ -25,7 +25,7 @@ For the in-depth hardware, wiring, and driver troubleshooting manual, see [docs/
 | **Autonomous Desk Pet** | 🟢 Production | ESP32 Core 1 | Parametric Squircle & Bezier Easing | 11 parametric emotional states with dynamic Disney eyelid easing |
 | **Beat & Genre Audio Engine** | 🟢 Production | Windows (WASAPI) | 44.1 kHz FFT & Autocorrelation | Real-time dance choreography & genre classification (Hip-Hop, EDM, Rock) |
 | **PC Hardware Monitor HUD** | 🟢 Production | Windows Host | HTTP REST (`/api/pc/stats`) | CPU, GPU, RAM utilization, and thermals pushed every second |
-| **AI Cognitive Cortex** | 🟢 Production | Host / Cloud | NVIDIA NIM (Nemotron & Mistral) | Zero-cold-start inference, thermal sentinels, layer milestone analysis |
+| **AI Cognitive Cortex** | 🟢 Production | Host / Cloud | NVIDIA NIM & Dahl Global (`:8765`) | Zero-cold-start dual-provider inference, sentinels, ASCII display sanitizer & CLI |
 | **Local Admin Server & Proxy** | 🟢 Production | Python 3.10+ | Port 3000, PNA/CORS reverse proxy | Auto-probes ESP32 IP and serves dashboard with zero browser blocks |
 | **Web PWA & RLE Screen Stream** | 🟢 Production | Browser / Vercel | RLE delta compression, WebSockets | visionOS dark UI, live screen mirror, RGB color wheel, D-Pad |
 | **MicroSD FAT File Explorer** | 🟢 Production | ESP32 Core 0 | HSPI (GPIO 13/15/25/26) | Remote SD card file browser, asset management, and Web/ArduinoOTA updates |
@@ -33,7 +33,7 @@ For the in-depth hardware, wiring, and driver troubleshooting manual, see [docs/
 | **Music Sync RGB LED Mode** | 🟢 Production | ESP32 Core 1 | WS2812B LED Strip (GPIO 27) | Transient beat flash engine with white strobe accent and Core 1 flash guard |
 | **Dynamic Printer IP Discovery** | 🟢 Production | ESP32 Core 0 | Subnet Port-8883 Scan & `/api/printer/ip` | Auto-discovers dynamic Bambu Lab LAN IP and avoids needless TLS handshakes |
 | **Render Cloud Backend** | 🟢 Deployed | Render Cloud | Python 3.11 / FastAPI | 24/7 cloud fallback for AI inference and Spotify token refresh |
-| **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 32 unit tests covering backend APIs, audio rules, asset pipelines & CLI tools |
+| **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 35 unit tests covering backend APIs, audio rules, asset pipelines & CLI tools |
 | **Private Network Access (PNA)** | 🟢 Production | Chrome / Edge | Chromium Security Flags / Script | Seamless cross-origin bypass for public Vercel PWA to private ESP32 IP |
 
 ---
@@ -213,10 +213,13 @@ The cortex runs three background sentinels that autonomously actuate the physica
 3. Music Critic:
    - Automatically formulates a 1-sentence critique matching the detected beat pattern whenever tracks change.
 
-### Conversational Interface
-Users can interact with the companion directly:
-- Command Line: `python tools/talk_to_pet.py "How is my print doing?"` or double-click `tools/chat_with_stan.bat`.
-- Physical Actuation: The AI morphs the companion face (`/api/pet/mood`), displays a cyan banner on the 160x128 screen (`/api/notify`), and speaks aloud via native Windows speech synthesis.
+### Conversational Interface & Cortex CLI
+Users can interact with the companion directly or manage the cognitive daemon via CLI:
+- Quick Query: `python tools/talk_to_pet.py "How is my print doing?"` or double-click `tools/chat_with_stan.bat`.
+- One-Shot Cortex Query: `python tools/pet_ai_cortex.py --ask How is my print doing?`
+- Cortex Daemon & CLI Flags: `python tools/pet_ai_cortex.py` supports `--ip <esp32_ip>`, `--port` / `-p <port>` (default `8765`), `--no-prewarm`, and `--check-config` (prints a sanitized JSON configuration summary without exposing API keys).
+- Local Cortex HTTP API (`http://127.0.0.1:8765`): Exposes `GET /api/ai/status`, `GET`/`POST /api/ai/config`, `POST /api/ai/ask`, `POST /api/ai/test`, and `/esp/*` pass-through proxying.
+- Physical Actuation: The AI morphs the companion face (`/api/pet/mood`), displays an ASCII-sanitized cyan banner on the 160x128 screen (`/api/notify`), and optionally speaks aloud via native Windows speech synthesis.
 
 ---
 
@@ -329,7 +332,7 @@ pip install -r requirements-dev.txt
 # Run automated test suite
 python run_tests.py
 ```
-This runs 32 unit tests and validates that embedded headers (`src/web_ui.h`) remain perfectly synchronized with source assets (`web/index.html`).
+This runs 35 unit tests and validates that embedded headers (`src/web_ui.h`) remain perfectly synchronized with source assets (`web/index.html`).
 
 ---
 

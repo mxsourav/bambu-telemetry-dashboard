@@ -128,6 +128,20 @@ To terminate background tasks:
 STAN_STOP.bat
 ```
 
+### AI Cognitive Cortex CLI & Configuration
+`tools/pet_ai_cortex.py` can also be run directly from the command line or queried over its local HTTP API (`http://127.0.0.1:8765`):
+```bash
+# Inspect sanitized config without exposing API keys
+python tools/pet_ai_cortex.py --check-config
+
+# Ask a single question and actuate the response on the ESP32
+python tools/pet_ai_cortex.py --ask How is my print doing?
+
+# Launch daemon on a custom ESP32 IP and HTTP port without LLM pre-warming
+python tools/pet_ai_cortex.py --ip 192.168.137.35 --port 8765 --no-prewarm
+```
+Configure `NVIDIA_API_KEY` and/or `DAHL_API_KEY` via environment variables or `tools/nim_config.json` (gitignored); if neither key is present, the cortex falls back to deterministic local reflex responses.
+
 ---
 
 ## 5. Localhost Admin Panel & Reverse Proxy
@@ -239,7 +253,7 @@ python -m unittest discover tests -v
    - `tools/build_web_ui_header.py`: Verifies that the embedded C header `src/web_ui.h` is synchronized with `web/index.html`.
    - `tools/create_delta_icons.py`: Validates isolated RGB icon generation.
    - `tools/gen_pwa_header.py`: Verifies byte conversion and header format for PWA icons.
-   - `tools/pet_ai_cortex.py`: Validates default configuration keys and interval bounds.
+   - `tools/pet_ai_cortex.py`: Verifies CLI flags (`--ip`, `--port`, `--ask`, `--no-prewarm`, `--check-config`), TFT display ASCII/emoji sanitization, JSON extraction, offline reflex and genre classification, and sanitized `--check-config` JSON output.
    - `tools/render_doc_images.py`: Tests documentation visual rendering into temporary output directories.
    - `tools/setup_vercel_pna.py`: Verifies PNA URL pattern generation, CLI flags (`--ip`, `--dry-run`, `--skip-ping`), and registry-safe dry-run behavior.
    - `tools/spotify_auth.py`: Verifies OAuth CLI flags (`--ip`, `--redirect-uri`, `--code`, `--url-only`, `--timeout`), authorization URL construction, and redirect/raw code extraction.
