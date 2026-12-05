@@ -252,13 +252,14 @@ python -m unittest discover tests -v
    - `tools/audio_beat_analyzer.py`: Verifies audio sampling constants, CLI flags (`--ip`, `--no-standalone`, `--no-dashboard`), DSP frame energy/silence tracking, and tempo/genre estimation.
    - `tools/build_web_ui_header.py`: Verifies that the embedded C header `src/web_ui.h` is synchronized with `web/index.html`.
    - `tools/create_delta_icons.py`: Validates isolated RGB icon generation.
-   - `tools/gen_pwa_header.py`: Verifies byte conversion and header format for PWA icons.
+   - `tools/gen_pwa_header.py`: Verifies byte conversion, `--dry-run`, `--check` synchronization against `src/pwa_assets.h`, and header format for PWA icons.
    - `tools/pet_ai_cortex.py`: Verifies CLI flags (`--ip`, `--port`, `--ask`, `--no-prewarm`, `--check-config`), TFT display ASCII/emoji sanitization, JSON extraction, offline reflex and genre classification, and sanitized `--check-config` JSON output.
    - `tools/render_doc_images.py`: Tests documentation visual rendering into temporary output directories.
    - `tools/setup_vercel_pna.py`: Verifies PNA URL pattern generation, CLI flags (`--ip`, `--dry-run`, `--skip-ping`), and registry-safe dry-run behavior.
    - `tools/spotify_auth.py`: Verifies OAuth CLI flags (`--ip`, `--redirect-uri`, `--code`, `--url-only`, `--timeout`), authorization URL construction, and redirect/raw code extraction.
+   - `tools/spotify_desk_sync.py`: Verifies CLI flags (`--ip`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify`, `--check-config`), track metadata cleanup, genre/LED mapping, media line parsing, and 160x128 smart album art fitting.
    - `tools/talk_to_pet.py`: Checks CLI argument parser defaults and custom endpoint/timeout flags.
-   - `tools/test_push_image.py`: Tests RGB565 little-endian buffer generation and multipart payload structure for OTA display streaming.
+   - `tools/test_push_image.py`: Tests RGB565 big-endian buffer generation, ASCII multipart boundary validation, CLI flags (`--ip`, `--port`, `--color`, `--timeout`, `--dry-run`), and OTA display payload construction.
 
 ---
 
@@ -272,4 +273,5 @@ python -m unittest discover tests -v
 | MQTT disconnects from Bambu | TLS certificate or password mismatch | Verify Bambu Lab printer IP, Access Code, and Serial Number in config |
 | Audio beat analyzer high latency | Default audio device mismatch | Verify WASAPI loopback device in Windows Sound settings |
 | Web UI header desync warning | `web/index.html` modified without rebuild | Run `python tools/build_web_ui_header.py` to synchronize `src/web_ui.h` |
+| PWA header desync warning | `web/` PWA assets modified without rebuild | Run `python tools/gen_pwa_header.py` (or `--check` to verify) to synchronize `src/pwa_assets.h` |
 | Test suite fails with ImportError | Dev dependencies missing | Run `pip install -r requirements-dev.txt` |
