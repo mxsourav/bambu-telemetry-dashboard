@@ -13,33 +13,31 @@ import urllib.error
 
 DEFAULT_IP = os.environ.get("ESP32_IP", "192.168.137.35")
 DEFAULT_PORT = 80
+DEFAULT_BOUNDARY = "----STANBoundary7MA4YWxkTrZu0gW"
 WIDTH = 160
 HEIGHT = 128
+
+COLOR_MAP = {
+    "red": (0xF8, 0x00),
+    "green": (0x07, 0xE0),
+    "blue": (0x00, 0x1F),
+    "white": (0xFF, 0xFF),
+    "black": (0x00, 0x00),
+    "cyan": (0x07, 0xFF),
+    "yellow": (0xFF, 0xE0),
+    "magenta": (0xF8, 0x1F),
+}
+SUPPORTED_COLORS = list(COLOR_MAP.keys()) + ["gradient"]
 
 
 def create_rgb565_buffer(color="red", width=WIDTH, height=HEIGHT):
     """Generates raw 16-bit RGB565 (big-endian) pixel buffer for the ST7735 display."""
-    total_pixels = width * height
-    pixels = bytearray(total_pixels * 2)
+    if width <= 0 or height <= 0:
+        raise ValueError(f"Display dimensions must be positive, got {width}x{height}")
 
-    color = color.lower().strip()
-    if color == "red":
-        hi, lo = 0xF8, 0x00
-    elif color == "green":
-        hi, lo = 0x07, 0xE0
-    elif color == "blue":
-        hi, lo = 0x00, 0x1F
-    elif color == "white":
-        hi, lo = 0xFF, 0xFF
-    elif color == "black":
-        hi, lo = 0x00, 0x00
-    elif color == "cyan":
-        hi, lo = 0x07, 0xFF
-    elif color == "yellow":
-        hi, lo = 0xFF, 0xE0
-    elif color == "magenta":
-        hi, lo = 0xF8, 0x1F
-    elif color == "gradient":
+    color_key = color.lower().strip()
+    if color_key == "gradient":
+        pixels = bytearray(width * height * 2)
         for y in range(height):
             for x in range(width):
                 r = (x * 31) // width
@@ -50,29 +48,38 @@ def create_rgb565_buffer(color="red", width=WIDTH, height=HEIGHT):
                 pixels[idx] = (val >> 8) & 0xFF
                 pixels[idx + 1] = val & 0xFF
         return pixels
-    else:
-        # Default to blue
-        hi, lo = 0x00, 0x1F
 
-    for i in range(total_pixels):
-        pixels[i * 2] = hi
-        pixels[i * 2 + 1] = lo
+    if color_key not in COLOR_MAP:
+        raise ValueError(f"Unsupported color pattern: {color!r}")
 
-    return pixels
+    hi, lo = COLOR_MAP[color_key]
+    return bytearray(bytes((hi, lo)) * (width * height))
 
 
-def build_multipart_payload(pixel_bytes, boundary="----STΔNBoundary7MA4YWxkTrZu0gW"):
-    """Builds multipart/form-data payload with screen.bin attachment."""
+def build_multipart_payload(pixel_bytes, boundary=DEFAULT_BOUNDARY):
+    """Builds multipart/form-data payload with screen.bin attachment using an ASCII boundary."""
+    if not boundary or any(ch in boundary for ch in ("\r", "\n")):
+        raise ValueError("Multipart boundary must be non-empty and single-line")
+    try:
+        boundary_bytes = boundary.encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise ValueError("Multipart boundary must be 7-bit ASCII for HTTP headers") from exc
+
     body = bytearray()
-    body.extend(f"--{boundary}\r\n".encode("utf-8"))
+    body.extend(b"--" + boundary_bytes + b"\r\n")
     body.extend(b'Content-Disposition: form-data; name="file"; filename="screen.bin"\r\n')
     body.extend(b"Content-Type: application/octet-stream\r\n\r\n")
     body.extend(pixel_bytes)
-    body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+    body.extend(b"\r\n--" + boundary_bytes + b"--\r\n")
     return bytes(body), boundary
 
 
 def push_image(ip=DEFAULT_IP, port=DEFAULT_PORT, color="gradient", timeout=5.0, dry_run=False):
+    if not (1 <= port <= 65535):
+        raise ValueError(f"Port must be between 1 and 65535, got {port}")
+    if timeout <= 0:
+        raise ValueError(f"Timeout must be positive, got {timeout}")
+
     pixels = create_rgb565_buffer(color=color)
     body, boundary = build_multipart_payload(pixels)
 
@@ -102,24 +109,30 @@ def push_image(ip=DEFAULT_IP, port=DEFAULT_PORT, color="gradient", timeout=5.0, 
         return False
 
 
-def main():
+def build_parser():
     parser = argparse.ArgumentParser(description="Push test RGB565 image to STΔN ESP32 TFT screen")
     parser.add_argument("--ip", default=DEFAULT_IP, help=f"Target ESP32 IP address (default: {DEFAULT_IP})")
     parser.add_argument("--port", "-p", type=int, default=DEFAULT_PORT, help="Target HTTP port (default: 80)")
     parser.add_argument(
         "--color", "-c",
-        choices=["red", "green", "blue", "white", "black", "cyan", "yellow", "magenta", "gradient"],
+        choices=SUPPORTED_COLORS,
         default="gradient",
         help="Test pattern color"
     )
     parser.add_argument("--timeout", "-t", type=float, default=5.0, help="Connection timeout in seconds")
     parser.add_argument("--dry-run", action="store_true", help="Construct and validate payload without transmitting")
-    args = parser.parse_args()
+    return parser
 
-    ok = push_image(ip=args.ip, port=args.port, color=args.color, timeout=args.timeout, dry_run=args.dry_run)
-    if not ok and not args.dry_run:
-        sys.exit(1)
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    try:
+        ok = push_image(ip=args.ip, port=args.port, color=args.color, timeout=args.timeout, dry_run=args.dry_run)
+    except ValueError as exc:
+        print(f"[TEST IMAGE] Invalid argument: {exc}", file=sys.stderr)
+        return 2
+    return 0 if (ok or args.dry_run) else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

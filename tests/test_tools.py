@@ -51,6 +51,22 @@ class ToolsTestCase(unittest.TestCase):
         res = generate_pwa_header(dry_run=True)
         self.assertTrue(res)
 
+    def test_gen_pwa_header_check_mode(self):
+        from gen_pwa_header import main as gen_pwa_main
+
+        self.assertTrue(generate_pwa_header(check_only=True))
+        self.assertEqual(gen_pwa_main(["--check"]), 0)
+
+        with tempfile.NamedTemporaryFile("w", suffix=".h", delete=False, encoding="utf-8") as tf:
+            tf.write("// stale header\n")
+            stale_path = tf.name
+        try:
+            self.assertFalse(generate_pwa_header(output_path=stale_path, check_only=True))
+            self.assertEqual(gen_pwa_main(["--check", "--output", stale_path]), 1)
+        finally:
+            if os.path.exists(stale_path):
+                os.unlink(stale_path)
+
     def test_create_delta_icons_temporary(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             generated_files = generate_icons(output_dir=tmp_dir)
@@ -81,13 +97,63 @@ class ToolsTestCase(unittest.TestCase):
         grad_buf = create_rgb565_buffer("gradient")
         self.assertEqual(len(grad_buf), expected_len)
 
+        for color_name, expected_pair in [
+            ("white", (0xFF, 0xFF)),
+            ("black", (0x00, 0x00)),
+            ("cyan", (0x07, 0xFF)),
+            ("yellow", (0xFF, 0xE0)),
+            ("magenta", (0xF8, 0x1F)),
+        ]:
+            buf = create_rgb565_buffer(color_name)
+            self.assertEqual(len(buf), expected_len)
+            self.assertEqual((buf[0], buf[1]), expected_pair)
+
+        with self.assertRaises(ValueError):
+            create_rgb565_buffer("unknown_color")
+        with self.assertRaises(ValueError):
+            create_rgb565_buffer("red", width=0, height=128)
+
     def test_multipart_payload_structure(self):
         buf = bytearray(32)
+        default_payload, default_boundary = build_multipart_payload(buf)
+        default_boundary.encode("ascii")
+        self.assertIn(default_boundary.encode("ascii"), default_payload)
+
         payload, boundary = build_multipart_payload(buf, boundary="TEST_BOUNDARY_XYZ")
         self.assertIn(b"--TEST_BOUNDARY_XYZ", payload)
         self.assertIn(b'name="file"; filename="screen.bin"', payload)
         self.assertIn(b"Content-Type: application/octet-stream", payload)
         self.assertTrue(payload.endswith(b"--TEST_BOUNDARY_XYZ--\r\n"))
+
+        with self.assertRaises(ValueError):
+            build_multipart_payload(buf, boundary="non-ascii-\u0394")
+        with self.assertRaises(ValueError):
+            build_multipart_payload(buf, boundary="")
+
+    def test_test_push_image_parser_and_dry_run_cli(self):
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+        from tools.test_push_image import build_parser, main as push_image_main, DEFAULT_IP
+
+        defaults = build_parser().parse_args([])
+        self.assertEqual(defaults.ip, DEFAULT_IP)
+        self.assertEqual(defaults.port, 80)
+        self.assertEqual(defaults.color, "gradient")
+        self.assertEqual(defaults.timeout, 5.0)
+        self.assertFalse(defaults.dry_run)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = push_image_main(["--ip", "127.0.0.1", "--port", "8080", "--color", "cyan", "--dry-run"])
+        self.assertEqual(rc, 0)
+        self.assertIn("http://127.0.0.1:8080/api/display/image", buf.getvalue())
+        self.assertIn("--dry-run active", buf.getvalue())
+
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            rc_err = push_image_main(["--port", "70000", "--dry-run"])
+        self.assertEqual(rc_err, 2)
+        self.assertIn("Port must be between 1 and 65535", err_buf.getvalue())
 
     def test_admin_server_probe_esp_ip_fallback(self):
         ip = probe_esp_ip(candidates=["127.0.0.1:9999", "10.255.255.1"])

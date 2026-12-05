@@ -13,7 +13,21 @@ DEFAULT_WEB_DIR = os.path.join(REPO_ROOT, "web")
 DEFAULT_OUTPUT = os.path.join(REPO_ROOT, "src", "pwa_assets.h")
 
 
-def generate_pwa_header(web_dir=DEFAULT_WEB_DIR, output_path=DEFAULT_OUTPUT, dry_run=False):
+def _format_c_array(macro_name, var_name, data):
+    """Formats binary asset bytes as a PROGMEM uint8_t C-array with length macro."""
+    parts = [
+        f"#define {macro_name} {len(data)}\n",
+        f"static const uint8_t {var_name}[] PROGMEM = {{\n  ",
+    ]
+    for i, b in enumerate(data):
+        parts.append(f"0x{b:02x},")
+        if (i + 1) % 16 == 0:
+            parts.append("\n  ")
+    parts.append("\n};\n")
+    return "".join(parts)
+
+
+def generate_pwa_header(web_dir=DEFAULT_WEB_DIR, output_path=DEFAULT_OUTPUT, dry_run=False, check_only=False):
     manifest_path = os.path.join(web_dir, "manifest.json")
     sw_path = os.path.join(web_dir, "sw.js")
     icon_svg_path = os.path.join(web_dir, "icon.svg")
@@ -39,32 +53,29 @@ def generate_pwa_header(web_dir=DEFAULT_WEB_DIR, output_path=DEFAULT_OUTPUT, dry
     with open(icon512_path, "rb") as f:
         icon512 = f.read()
 
-    header_parts = [
+    full_header = "".join([
         "/* Auto-generated PWA assets for STΔN studio. */\n",
         "#pragma once\n",
         "#include <Arduino.h>\n\n",
         'static const char PWA_MANIFEST[] PROGMEM = R"rawliteral(' + manifest.strip() + ')rawliteral";\n\n',
         'static const char PWA_SW[] PROGMEM = R"rawliteral(' + sw.strip() + ')rawliteral";\n\n',
         'static const char PWA_ICON_SVG[] PROGMEM = R"rawliteral(' + icon_svg.strip() + ')rawliteral";\n\n',
-        f"#define PWA_ICON_192_LEN {len(icon192)}\n",
-        "static const uint8_t PWA_ICON_192[] PROGMEM = {\n  "
-    ]
+        _format_c_array("PWA_ICON_192_LEN", "PWA_ICON_192", icon192),
+        "\n",
+        _format_c_array("PWA_ICON_512_LEN", "PWA_ICON_512", icon512),
+    ])
 
-    for i, b in enumerate(icon192):
-        header_parts.append(f"0x{b:02x},")
-        if (i + 1) % 16 == 0:
-            header_parts.append("\n  ")
-    header_parts.append("\n};\n\n")
-
-    header_parts.append(f"#define PWA_ICON_512_LEN {len(icon512)}\n")
-    header_parts.append("static const uint8_t PWA_ICON_512[] PROGMEM = {\n  ")
-    for i, b in enumerate(icon512):
-        header_parts.append(f"0x{b:02x},")
-        if (i + 1) % 16 == 0:
-            header_parts.append("\n  ")
-    header_parts.append("\n};\n")
-
-    full_header = "".join(header_parts)
+    if check_only:
+        if os.path.exists(output_path):
+            with open(output_path, "r", encoding="utf-8") as f:
+                existing = f.read()
+            if existing == full_header:
+                print(f"[CHECK] {output_path} is up to date with {web_dir}.")
+                return True
+            print(f"[CHECK] {output_path} differs from current assets in {web_dir}.")
+            return False
+        print(f"[CHECK] {output_path} does not exist.")
+        return False
 
     if not dry_run:
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -75,15 +86,27 @@ def generate_pwa_header(web_dir=DEFAULT_WEB_DIR, output_path=DEFAULT_OUTPUT, dry
     return True
 
 
-def main():
+def build_parser():
     parser = argparse.ArgumentParser(description="Pack web/ PWA assets into Arduino C-header")
     parser.add_argument("--web-dir", default=DEFAULT_WEB_DIR, help="Path to web directory containing manifest and icons")
     parser.add_argument("--output", "-o", default=DEFAULT_OUTPUT, help="Path to output header file")
     parser.add_argument("--dry-run", action="store_true", help="Validate assets without writing header")
-    args = parser.parse_args()
+    parser.add_argument("--check", action="store_true", help="Verify output header matches current assets without writing")
+    return parser
 
-    generate_pwa_header(web_dir=args.web_dir, output_path=args.output, dry_run=args.dry_run)
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    ok = generate_pwa_header(
+        web_dir=args.web_dir,
+        output_path=args.output,
+        dry_run=args.dry_run,
+        check_only=args.check,
+    )
+    if args.check and not ok:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
