@@ -1,7 +1,7 @@
 # STΔN studio. - ESP32 3D Printer Monitor and Autonomous Desk Companion
 
 [![Release](https://img.shields.io/badge/Release-Phase%202%20Stable-10b981.svg?style=flat-square)]()
-[![Tests](https://img.shields.io/badge/Tests-41%20Passed-brightgreen.svg?style=flat-square)]()
+[![Tests](https://img.shields.io/badge/Tests-43%20Passed-brightgreen.svg?style=flat-square)]()
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP32%20Core%202.0.17-f58220.svg?style=flat-square&logo=platformio)](https://platformio.org/)
 [![Graphics Engine](https://img.shields.io/badge/LovyanGFX-100%20FPS%20DMA-007acc.svg?style=flat-square)]()
 [![Web Platform](https://img.shields.io/badge/PWA-visionOS%20Dark-6366f1.svg?style=flat-square)](https://web-tau-five-60.vercel.app/)
@@ -33,7 +33,7 @@ For the in-depth hardware, wiring, and driver troubleshooting manual, see [docs/
 | **Music Sync RGB LED Mode** | 🟢 Production | ESP32 Core 1 | WS2812B LED Strip (GPIO 27) | Transient beat flash engine with white strobe accent and Core 1 flash guard |
 | **Dynamic Printer IP Discovery** | 🟢 Production | ESP32 Core 0 | Subnet Port-8883 Scan & `/api/printer/ip` | Auto-discovers dynamic Bambu Lab LAN IP and avoids needless TLS handshakes |
 | **Render Cloud Backend** | 🟢 Deployed | Render Cloud | Python 3.11 / FastAPI | 24/7 cloud fallback for AI inference and Spotify token refresh |
-| **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 41 unit tests covering backend APIs, audio rules, asset pipelines & CLI tools |
+| **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 43 unit tests covering backend APIs, audio rules, asset pipelines & CLI tools |
 | **Private Network Access (PNA)** | 🟢 Production | Chrome / Edge | Chromium Security Flags / Script | Seamless cross-origin bypass for public Vercel PWA to private ESP32 IP |
 
 ---
@@ -293,7 +293,7 @@ For a seamless, zero-config local dashboard experience without private network b
 ```bash
 START_ADMIN_PANEL.bat
 ```
-This launches `tools/admin_server.py`, which:
+This launches `tools/admin_server.py` (supporting `--port`, `--host`, `--ip`, `--candidates`, `--no-probe`, `--no-browser`, and `--no-pna`), which:
 - Automatically probes and identifies the ESP32 IP on your subnet.
 - Hosts the web dashboard at `http://localhost:3000/`.
 - Injects Private Network Access (PNA) and CORS headers so the browser can freely communicate with the ESP32.
@@ -332,7 +332,7 @@ pip install -r requirements-dev.txt
 # Run automated test suite
 python run_tests.py
 ```
-This runs 41 unit tests and validates that embedded headers (`src/web_ui.h` and `src/pwa_assets.h`) remain synchronized with source assets (`web/`).
+This runs 43 unit tests and validates that embedded headers (`src/web_ui.h` and `src/pwa_assets.h`) remain synchronized with source assets (`web/`).
 
 ---
 

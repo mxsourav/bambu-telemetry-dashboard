@@ -152,9 +152,10 @@ For a local dashboard experience without internet dependencies:
    ```bash
    python tools/admin_server.py
    ```
+   Optional CLI flags: `--port <port>`, `--host <addr>`, `--ip <esp32_ip>`, `--candidates <csv>`, `--no-probe`, `--no-browser`, and `--no-pna`.
 2. What happens automatically:
-   - Scans candidate IPs (`192.168.137.35`, `192.168.0.154`, `192.168.1.35`, etc.) to locate your active ESP32.
-   - Spins up a multi-threaded reverse proxy on `http://localhost:3000/`.
+   - Scans candidate IPs (`192.168.137.140`, `192.168.137.35`, `192.168.0.154`, `192.168.1.35`, etc.) to locate your active ESP32.
+   - Spins up a multi-threaded reverse proxy on `http://localhost:3000/` exposing `/api/device/ip`, `/api/discover`, and `/esp/*` pass-through forwarding.
    - Injects Private Network Access (PNA) and CORS headers.
    - Opens the visionOS web dashboard in your default browser.
 
@@ -248,13 +249,13 @@ python -m unittest discover tests -v
    - `GET /api/weather`: Validates default and custom coordinate weather responses with Open-Meteo fallback handling.
 
 2. **Developer Tools & Firmware Assets (`tests/test_tools.py`)**:
-   - `tools/admin_server.py`: Checks default and custom CLI arguments (`--port`, `--ip`, `--no-browser`) and ESP32 IP probe fallback.
+   - `tools/admin_server.py`: Checks default and custom CLI arguments (`--port`, `--ip`, `--no-browser`), ESP32 IP probe fallback, `/api/device/ip` PNA headers, `/esp/*` 502 unreachable handling, and malformed `Content-Length` 400 guards.
    - `tools/audio_beat_analyzer.py`: Verifies audio sampling constants, CLI flags (`--ip`, `--no-standalone`, `--no-dashboard`), DSP frame energy/silence tracking, and tempo/genre estimation.
    - `tools/build_web_ui_header.py`: Verifies that the embedded C header `src/web_ui.h` is synchronized with `web/index.html`.
    - `tools/create_delta_icons.py`: Validates isolated RGB icon generation.
    - `tools/gen_pwa_header.py`: Verifies byte conversion, `--dry-run`, `--check` synchronization against `src/pwa_assets.h`, and header format for PWA icons.
    - `tools/pet_ai_cortex.py`: Verifies CLI flags (`--ip`, `--port`, `--ask`, `--no-prewarm`, `--check-config`), TFT display ASCII/emoji sanitization, JSON extraction, offline reflex and genre classification, and sanitized `--check-config` JSON output.
-   - `tools/render_doc_images.py`: Tests documentation visual rendering into temporary output directories.
+   - `tools/render_doc_images.py`: Tests documentation visual rendering into temporary output directories, repo-relative default `OUT_DIR`, and `--out-dir` / `--only` CLI flags.
    - `tools/setup_vercel_pna.py`: Verifies PNA URL pattern generation, CLI flags (`--ip`, `--dry-run`, `--skip-ping`), and registry-safe dry-run behavior.
    - `tools/spotify_auth.py`: Verifies OAuth CLI flags (`--ip`, `--redirect-uri`, `--code`, `--url-only`, `--timeout`), authorization URL construction, and redirect/raw code extraction.
    - `tools/spotify_desk_sync.py`: Verifies CLI flags (`--ip`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify`, `--check-config`), track metadata cleanup, genre/LED mapping, media line parsing, and 160x128 smart album art fitting.
