@@ -6,9 +6,9 @@
 [![Graphics Engine](https://img.shields.io/badge/LovyanGFX-100%20FPS%20DMA-007acc.svg?style=flat-square)]()
 [![Web Platform](https://img.shields.io/badge/PWA-visionOS%20Dark-6366f1.svg?style=flat-square)](https://web-tau-five-60.vercel.app/)
 [![Cloud Backend](https://img.shields.io/badge/Render-FastAPI%20Gateway-46e3b7.svg?style=flat-square&logo=render)](https://dashboard.render.com/)
-[![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-3776ab.svg?style=flat-square&logo=python)](https://python.org)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg?style=flat-square&logo=python)](https://python.org)
 [![FreeRTOS](https://img.shields.io/badge/FreeRTOS-Dual%20Core%20SMP-blue.svg?style=flat-square)]()
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](#license)
 
 An embedded firmware for ESP32 powering an autonomous desk companion, Bambu Lab 3D printer telemetry monitor, PC hardware HUD, and synchronized media visualizer with an ST7735 1.8-inch TFT display.
 
@@ -186,7 +186,7 @@ The desk companion features a real-time Audio Beat Pattern Analyzer (`tools/audi
 - Acoustic / Ballad (Style 5): Detected via slow tempo (<68 BPM) and sparse acoustic transients. Companion executes a 2.5px slow breathing rhythm with steady gaze.
 - Pop / Commercial (Style 0): Detected via balanced rhythmic transients at 95-125 BPM. Companion executes a joyful upbeat bounce.
 
-The audio engine runs automatically inside `tools/spotify_desk_sync.py` or standalone via `python tools/audio_beat_analyzer.py` with an interactive terminal HUD. `tools/spotify_desk_sync.py` also supports `--ip <esp32_ip>`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify <artist> <title>`, and `--check-config`.
+The audio engine runs automatically inside `tools/spotify_desk_sync.py` or standalone via `python tools/audio_beat_analyzer.py` (supporting `--ip <esp32_ip>`, `--no-standalone`, and `--no-dashboard`) with an interactive terminal HUD. `tools/spotify_desk_sync.py` also supports `--ip <esp32_ip>`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify <artist> <title>`, and `--check-config`.
 
 ---
 
@@ -225,29 +225,39 @@ Users can interact with the companion directly or manage the cognitive daemon vi
 
 ## REST API Reference
 
-The ESP32 runs a multi-threaded HTTP server on port 80.
+The ESP32 runs a multi-threaded HTTP server on port 80 with CORS and Private Network Access (`Access-Control-Allow-Private-Network: true`) headers enabled.
 
-### Pet and Mood Control
-- `POST /api/pet/mood`: Update mood manually.
-  - Body: `{"mood": "happy"}` (Options: neutral, happy, sad, crying, angry, surprised, wink, sleepy, yawn, sleeping, deep_sleep)
-- `GET /api/pet/mood`: Read current mood and idle ticks.
-  - Response: `{"mood": "neutral", "idle_ms": 12400, "fps": 99.8}`
+### Pet, Display Views, and Notifications
+- `POST /api/pet/mood`: Force a mood or cure sickness.
+  - Body: `{"mood": "happy", "seconds": 10}` or `{"mood": "treat"}` (Moods: `neutral`, `happy`, `sad`, `crying`, `angry`, `surprised`, `wink`, `sleepy`, `yawn`, `sleeping`, `deep_sleep`)
+- `GET /api/pet/mood`: Read live companion mood and sensory state.
+  - Response: `{"mood": "neutral", "anger": 0, "music": false, "vibe": 1, "genre": "Auto", "vibe_style": 0, "sounds": 1, "night": false, "weather_c": 24.0, "sick": 0, "hour": "12:00"}`
+- `GET` / `POST /api/screen` & `GET` / `POST /api/mode`: Query or switch active TFT view (`pet`, `printer`, `pc_hud`, `weather`, `ai`, `spotify`, `lyrics`), optionally persisting `default_screen` (`{"screen": "pet", "save_default": true}`).
+- `POST /api/notify`: Show a timed banner overlay on the 160×128 TFT (`{"title": "Alert", "msg": "Print at 50%", "duration": 4000}`).
 
-### Media and PC Telemetry Push
-- `POST /api/spotify/now`: Push current playback metadata and vibe style.
-  - Body: `{"track": "Song Title", "artist": "Artist", "is_playing": true, "genre": "hip-hop", "bpm": 140}`
-- `POST /api/pc/stats`: Push PC hardware monitor statistics.
-  - Body: `{"cpu_pct": 24, "gpu_pct": 42, "ram_pct": 58, "cpu_temp": 48.5, "gpu_temp": 52.0}`
+### Media, Album Art, and PC Telemetry
+- `POST /api/spotify/now`: Push current playback metadata and beat vibe.
+  - Body: `{"title": "Song Title", "artist": "Artist", "progress_ms": 42000, "duration_ms": 180000, "is_playing": true, "genre": "hip-hop", "bpm": 140, "vibe": 0.72}`
+- `POST /api/spotify/cover`: Upload 160×128 JPEG cover art (cached to `/art.jpg` on MicroSD when mounted).
+- `GET` / `POST /api/spotify/token`, `GET /api/spotify/login`, `GET` / `POST /api/spotify/callback`: Manage on-device Spotify OAuth pairing and persistent refresh tokens.
+- `POST /api/pc/stats` & `GET /api/pc/stats`: Push or inspect PC hardware monitor statistics and weather/beat context.
+  - Body: `{"cpu": 24, "ram": 58, "ram_used": 9.3, "ram_total": 16.0, "disk": 64, "gpu": 42, "gpu_temp": 52.0, "net_down": 120.4, "net_up": 18.2, "temp": 26.5, "weather": "Clear", "city": "Kolkata", "vibe": 0.65, "bpm": 124, "beat": true, "genre": "EDM"}`
 
-### Remote Display and Framebuffer
-- `GET /api/control/screen`: Fetch full 160x128 16-bit BMP framebuffer capture.
-- `GET /api/control/screen_rle`: Stream run-length encoded (RLE) delta stream for web canvas mirror.
+### Remote Display, Framebuffer, and Peripherals
+- `GET /api/control/screen`: Fetch full 160×128 16-bit BMP framebuffer capture.
+- `GET /api/control/screen_rle`: Stream run-length encoded (RLE) delta buffer for the web canvas mirror.
+- `POST /api/control/button`: Inject virtual D-Pad / button events (`{"btn": "menu", "action": "click"}` — `btn`: `up`, `down`, `left`, `right`, `ok`/`select`, `back`, `home`, `menu`; `action`: `click`, `double`, `long`).
+- `POST /api/display/image` & `POST /api/display/clear`: Push a custom JPEG/RGB565 image directly to RAM or clear back to telemetry.
+- `POST /api/led/set`: Control WS2812B mode (`"auto"`, `"off"`, `"rainbow"`, `"music"` or numeric `0–9`), custom RGB (`{"r": 0, "g": 255, "b": 180}`), and `brightness`.
+- `GET` / `POST /api/buzzer/mode` & `GET` / `POST /api/buzzer/test`: Configure buzzer mode or trigger test patterns (`1`, `2`/`complete`, `click`, `alarm`/`siren`).
 
-### System and Management
-- `GET /api/status`: Return WiFi RSSI, free heap, printer connection state, and temperatures.
+### System, Storage, and Settings
+- `GET /api/status`: Return WiFi RSSI, IP, free heap, uptime, Bambu print state, thermals, LED/buzzer state, SD usage, and `printer_ip`.
+- `GET` / `POST /api/settings`: Read or update persisted device settings (`theme_light`, `clock_12h`, `brightness`, `siren_mode`, `pet_sounds`, `pet_music_vibe`, `pet_show_stats`, `pet_show_music`, `default_screen`).
+- `GET` / `POST /api/ai/config`: Read or store NVIDIA NIM / Dahl Global model and endpoint settings in NVS.
 - `GET /api/printer/ip` / `POST /api/printer/ip`: Query or override the discovered Bambu Lab printer LAN IP (`{"ip": "192.168.x.x"}`).
-- `POST /api/control/button`: Inject virtual button click (`{"button": "menu"}` or `{"button": "select"}`).
-- `POST /api/system/update`: Multipart firmware upload for Web OTA flashing with live progress tracking (alongside `ArduinoOTA` on port `3232`).
+- `GET /api/fs/list`, `GET /api/fs/download`, `POST /api/fs/upload`, `POST /api/fs/delete`: Browse and manage MicroSD FAT32 files over HTTP.
+- `POST /api/system/update` & `POST /api/system/reboot`: Multipart Web OTA flashing with live progress tracking (alongside `ArduinoOTA` on port `3232`) and remote reboot.
 
 ---
 
@@ -271,9 +281,9 @@ pio run -t upload
 ### 2. Autonomous Companion Daemon (Zero-Command Master Launch)
 Install host dependencies:
 ```bash
-pip install winsdk psutil requests urllib3 soundcard numpy scipy
+pip install winsdk psutil requests urllib3 soundcard numpy scipy pillow
 ```
-Double-click `STAN_AUTONOMOUS_START.bat` in the repository root. This autonomously:
+Double-click `STAN_AUTONOMOUS_START.bat` in the repository root (or `start_all_autonomous.bat` to launch the silent background daemon without re-registering hotspot/autostart). This autonomously:
 1. Verifies and turns on the Windows Mobile Hotspot (`192.168.137.1`).
 2. Registers a silent Windows Startup task (`tools/start_sync_silent.vbs`) for boot persistence.
 3. Launches the unified background daemon: WASAPI beat pattern analyzer, media sync, PC telemetry HUD, and NVIDIA AI Cortex.
@@ -287,6 +297,7 @@ To stop all background processes:
 ```bash
 STAN_STOP.bat
 ```
+*(Or run `stop_all.bat` to terminate `pythonw.exe` background sync workers.)*
 
 ### 3. Localhost Admin Panel & Reverse Proxy
 For a seamless, zero-config local dashboard experience without private network browser blocks:

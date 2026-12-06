@@ -109,11 +109,11 @@ The Windows host companion runs as a zero-maintenance background service that mo
 ### Dependencies
 Install the required Python packages:
 ```bash
-pip install winsdk psutil requests urllib3 soundcard numpy scipy
+pip install winsdk psutil requests urllib3 soundcard numpy scipy pillow
 ```
 
 ### One-Click Autonomous Launch
-Double-click `STAN_AUTONOMOUS_START.bat` in the repository root. This script:
+Double-click `STAN_AUTONOMOUS_START.bat` in the repository root (or `start_all_autonomous.bat` to start the silent background sync directly). This script:
 1. **Verifies Windows Mobile Hotspot**: Ensures your laptop's hotspot is enabled on `192.168.137.1` so the ESP32 can connect securely.
 2. **Registers Startup Registry Entry**: Configures Windows to silently launch `tools/start_sync_silent.vbs` on boot.
 3. **Spawns Daemons**: Launches `tools/spotify_desk_sync.py` and `tools/audio_beat_analyzer.py` in the background.
@@ -122,10 +122,18 @@ Double-click `STAN_AUTONOMOUS_START.bat` in the repository root. This script:
 To interact with the pet at any time:
 ```bash
 TALK_TO_STAN.bat
+# Or pass --url / --timeout options directly:
+python tools/talk_to_pet.py --url http://127.0.0.1:8765/api/ai/ask --timeout 12 "How is my print doing?"
+```
+To run the standalone WASAPI beat analyzer with an ASCII terminal HUD:
+```bash
+python tools/audio_beat_analyzer.py --ip 192.168.137.35
+# Optional flags: --no-standalone (analysis only), --no-dashboard (headless)
 ```
 To terminate background tasks:
 ```bash
 STAN_STOP.bat
+# Or stop_all.bat for pythonw.exe background workers
 ```
 
 ### AI Cognitive Cortex CLI & Configuration
@@ -261,6 +269,33 @@ python -m unittest discover tests -v
    - `tools/spotify_desk_sync.py`: Verifies CLI flags (`--ip`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify`, `--check-config`), track metadata cleanup, genre/LED mapping, media line parsing, and 160x128 smart album art fitting.
    - `tools/talk_to_pet.py`: Checks CLI argument parser defaults and custom endpoint/timeout flags.
    - `tools/test_push_image.py`: Tests RGB565 big-endian buffer generation, ASCII multipart boundary validation, CLI flags (`--ip`, `--port`, `--color`, `--timeout`, `--dry-run`), and OTA display payload construction.
+
+### Firmware Asset & Documentation Generators
+Before compiling firmware with `pio run`, verify or regenerate embedded web assets and doc visuals as needed:
+```bash
+# Rebuild or check gzipped Web UI C header (src/web_ui.h)
+python tools/build_web_ui_header.py --check
+
+# Rebuild or check PWA icon C header (src/pwa_assets.h)
+python tools/gen_pwa_header.py --check
+
+# Regenerate STAN Delta SVG/PNG icons in web/
+python tools/create_delta_icons.py --output-dir web
+
+# Render documentation preview PNGs into docs/images/
+python tools/render_doc_images.py --out-dir docs/images
+```
+
+### Available ESP32 Screen Views (`/api/screen` & `/api/mode`)
+| View Name | Aliases | Description |
+|---|---|---|
+| `pet` | `desk_pet` | 100 FPS autonomous desk companion & mood engine |
+| `printer` | `home` | Bambu Lab 3D printer telemetry dashboard |
+| `pc_hud` | `stats`, `vitals` | Real-time CPU, GPU, RAM, disk, and network HUD |
+| `weather` | — | Local weather and temperature screen |
+| `ai` | `ai_stats`, `cortex` | AI Cognitive Cortex status view |
+| `spotify` | — | Spotify now-playing metadata and album art |
+| `lyrics` | `spotify_lyrics` | Synchronized lyric display view |
 
 ---
 
