@@ -12,12 +12,14 @@ for README.md (320x256 resolution for every card):
 7. pc_hardware_hud.png
 8. spotify_media_sync.png
 """
+import argparse
 import os
 import math
+import sys
 from PIL import Image, ImageDraw, ImageFont
 
-OUT_DIR = "docs/images"
-os.makedirs(OUT_DIR, exist_ok=True)
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT_DIR = os.path.join(REPO_ROOT, "docs", "images")
 
 # Safe Font Loader with Cross-Platform Fallback
 def _load_font(font_path, size):
@@ -391,19 +393,47 @@ def render_spotify_media(out_dir=None):
     print("Saved spotify_media_sync.png")
 
 
-def render_all(out_dir=None):
+RENDERERS = {
+    "bambu": render_bambu_telemetry,
+    "crying": render_desk_pet_crying,
+    "dancing": render_desk_pet_dancing,
+    "neutral": render_desk_pet_neutral,
+    "angry": render_desk_pet_angry,
+    "calm": render_desk_pet_calm,
+    "pc": render_pc_hud,
+    "spotify": render_spotify_media,
+}
+
+
+def render_all(out_dir=None, only=None):
     target_dir = out_dir or OUT_DIR
     os.makedirs(target_dir, exist_ok=True)
-    render_bambu_telemetry(target_dir)
-    render_desk_pet_crying(target_dir)
-    render_desk_pet_dancing(target_dir)
-    render_desk_pet_neutral(target_dir)
-    render_desk_pet_angry(target_dir)
-    render_desk_pet_calm(target_dir)
-    render_pc_hud(target_dir)
-    render_spotify_media(target_dir)
-    print("All 8 documentation visuals generated successfully at 320x256!")
+    selected = only if only else list(RENDERERS.keys())
+    for key in selected:
+        if key not in RENDERERS:
+            raise ValueError(f"Unknown documentation visual key: {key!r}")
+        RENDERERS[key](target_dir)
+    print(f"All {len(selected)} documentation visuals generated successfully at 320x256!")
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="Render 320x256 documentation visuals for STΔN studio")
+    parser.add_argument("--out-dir", "-o", default=OUT_DIR, help="Output directory for PNG images")
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        choices=list(RENDERERS.keys()),
+        default=None,
+        help="Render only selected card visuals",
+    )
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    render_all(out_dir=args.out_dir, only=args.only)
+    return 0
 
 
 if __name__ == "__main__":
-    render_all()
+    sys.exit(main())

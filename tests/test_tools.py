@@ -496,6 +496,74 @@ class ToolsTestCase(unittest.TestCase):
         self.assertEqual(cls["genre"], "Ballad")
         self.assertEqual(cls["led_rgb"], [20, 70, 255])
 
+    def test_admin_server_http_endpoints_and_proxy_guards(self):
+        import json
+        import threading
+        import http.client
+        import admin_server
+
+        orig_ip = admin_server.g_target_ip
+        admin_server.g_target_ip = "127.0.0.1:1"
+
+        class QuietHandler(admin_server.AdminRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+        srv = admin_server.ThreadedHTTPServer(("127.0.0.1", 0), QuietHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            port = srv.server_address[1]
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3.0)
+
+            conn.request("GET", "/api/device/ip")
+            r1 = conn.getresponse()
+            body1 = json.loads(r1.read().decode("utf-8"))
+            self.assertEqual(r1.status, 200)
+            self.assertEqual(r1.getheader("Access-Control-Allow-Private-Network"), "true")
+            self.assertEqual(body1["device_ip"], "127.0.0.1:1")
+            self.assertEqual(body1["status"], "online")
+
+            conn.request("GET", "/esp/api/status")
+            r2 = conn.getresponse()
+            body2 = json.loads(r2.read().decode("utf-8"))
+            self.assertEqual(r2.status, 502)
+            self.assertIn("ESP32 unreachable", body2["error"])
+
+            conn.request("POST", "/esp/api/pet/mood", body=b"", headers={"Content-Length": "bad"})
+            r3 = conn.getresponse()
+            body3 = json.loads(r3.read().decode("utf-8"))
+            self.assertEqual(r3.status, 400)
+            self.assertIn("Invalid Content-Length", body3["error"])
+            conn.close()
+        finally:
+            admin_server.g_target_ip = orig_ip
+            srv.shutdown()
+            srv.server_close()
+            t.join(timeout=2.0)
+
+    def test_render_doc_images_cli_and_repo_out_dir(self):
+        import io
+        from contextlib import redirect_stdout
+        import render_doc_images
+
+        expected_out = os.path.join(REPO_ROOT, "docs", "images")
+        self.assertEqual(os.path.normpath(render_doc_images.OUT_DIR), os.path.normpath(expected_out))
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = render_doc_images.main(["--out-dir", tmp_dir, "--only", "bambu", "spotify"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(sorted(os.listdir(tmp_dir)), [
+                "bambu_printer_telemetry.png",
+                "spotify_media_sync.png",
+            ])
+            self.assertIn("All 2 documentation visuals generated", buf.getvalue())
+
+        with self.assertRaises(ValueError):
+            render_doc_images.render_all(out_dir=tempfile.gettempdir(), only=["unknown_card"])
+
 
 if __name__ == "__main__":
     unittest.main()

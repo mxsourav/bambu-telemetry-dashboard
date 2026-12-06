@@ -130,85 +130,78 @@ class AdminRequestHandler(SimpleHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    def _write_json(self, status_code, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _proxy_to_esp(self, method="GET", body=None, timeout=3.5):
+        subpath = self.path[5:]
+        target_url = f"http://{g_target_ip}/{subpath}"
+        headers = {"User-Agent": "AdminProxy/1.0"}
+        if method == "POST":
+            for k, v in self.headers.items():
+                if k.lower() in ["content-type", "accept", "user-agent"]:
+                    headers[k] = v
+        try:
+            req = urllib.request.Request(target_url, data=body, headers=headers, method=method)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                resp_data = resp.read()
+                self.send_response(resp.status)
+                for k, v in resp.headers.items():
+                    if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
+                        self.send_header(k, v)
+                self.send_header("Content-Length", str(len(resp_data)))
+                self.end_headers()
+                self.wfile.write(resp_data)
+        except Exception as e:
+            label = "ESP32 POST failed" if method == "POST" else "ESP32 unreachable"
+            self._write_json(502, {"error": f"{label} at {g_target_ip}: {e}"})
+
     def do_GET(self):
         clean_path = self.path.split("?")[0]
 
         if clean_path in ["/api/device/ip", "/api/ip"]:
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({
+            self._write_json(200, {
                 "device_ip": g_target_ip,
                 "printer_ip": g_printer_ip,
                 "status": "online"
-            }).encode())
+            })
             return
 
         if clean_path in ["/api/discover", "/api/rescan"]:
             probe_esp_ip()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({
+            self._write_json(200, {
                 "device_ip": g_target_ip,
                 "printer_ip": g_printer_ip,
                 "status": "discovered"
-            }).encode())
+            })
             return
 
         # Reverse proxy: /esp/... -> http://{g_target_ip}/...
         if self.path.startswith("/esp/"):
-            subpath = self.path[5:]
-            target_url = f"http://{g_target_ip}/{subpath}"
-            try:
-                req = urllib.request.Request(target_url, headers={"User-Agent": "AdminProxy/1.0"})
-                with urllib.request.urlopen(req, timeout=3.5) as resp:
-                    data = resp.read()
-                    self.send_response(resp.status)
-                    for k, v in resp.headers.items():
-                        if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
-                            self.send_header(k, v)
-                    self.send_header("Content-Length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
-                    return
-            except Exception as e:
-                self.send_response(502)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": f"ESP32 unreachable at {g_target_ip}: {e}"}).encode())
-                return
+            self._proxy_to_esp(method="GET", timeout=3.5)
+            return
 
         return super().do_GET()
 
     def do_POST(self):
         # Reverse proxy for POST actions
         if self.path.startswith("/esp/"):
-            subpath = self.path[5:]
-            target_url = f"http://{g_target_ip}/{subpath}"
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length) if length > 0 else b""
             try:
-                req = urllib.request.Request(target_url, data=body, method="POST")
-                for k, v in self.headers.items():
-                    if k.lower() in ["content-type", "accept", "user-agent"]:
-                        req.add_header(k, v)
-                with urllib.request.urlopen(req, timeout=4.5) as resp:
-                    resp_data = resp.read()
-                    self.send_response(resp.status)
-                    for k, v in resp.headers.items():
-                        if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
-                            self.send_header(k, v)
-                    self.send_header("Content-Length", str(len(resp_data)))
-                    self.end_headers()
-                    self.wfile.write(resp_data)
-                    return
-            except Exception as e:
-                self.send_response(502)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": f"ESP32 POST failed at {g_target_ip}: {e}"}).encode())
+                length = int(self.headers.get("Content-Length", 0))
+            except (TypeError, ValueError):
+                self._write_json(400, {"error": "Invalid Content-Length header"})
                 return
+            if length < 0:
+                self._write_json(400, {"error": "Negative Content-Length header"})
+                return
+            body = self.rfile.read(length) if length > 0 else b""
+            self._proxy_to_esp(method="POST", body=body, timeout=4.5)
+            return
 
         self.send_response(404)
         self.end_headers()
