@@ -31,29 +31,29 @@ This guide walks through every step required to assemble, flash, configure, and 
 |---|---|---|
 | **VCC** | 3.3V or 5V | Input power (verify onboard regulator) |
 | **GND** | GND | Common ground |
-| **CS** | GPIO 5 | Chip Select (Hardware VSPI) |
-| **RESET** | GPIO 4 | Hardware display reset |
-| **A0 / DC** | GPIO 2 | Register select (Data / Command) |
-| **SDA / MOSI** | GPIO 23 | VSPI MOSI (Master Out Slave In) |
-| **SCK / SCLK** | GPIO 18 | VSPI SCK (SPI Clock up to 40 MHz) |
-| **LED / BL** | 3.3V | Backlight LED anode |
+| **CS** | GPIO 5 | Chip Select (`PIN_TFT_CS`) |
+| **RESET** | GPIO 18 | Hardware display reset (`PIN_TFT_RST`) |
+| **A0 / DC** | GPIO 23 | Register select / Data-Command (`PIN_TFT_DC`) |
+| **SDA / MOSI** | GPIO 17 | VSPI MOSI (`PIN_TFT_MOSI`) |
+| **SCK / SCLK** | GPIO 14 | VSPI SCK (`PIN_TFT_SCLK`, SPI Clock up to 40 MHz) |
+| **LED / BL** | 3.3V | Hardwired backlight (`PIN_TFT_BL = -1`, PWM disabled) |
 
 ### MicroSD Card SPI Reader (HSPI)
 | MicroSD Pin | ESP32 GPIO | Function / Notes |
 |---|---|---|
-| **CS** | GPIO 15 | HSPI Chip Select |
-| **SCK** | GPIO 25 | HSPI Clock (4 MHz) |
-| **MOSI** | GPIO 13 | Master Out Slave In |
-| **MISO** | GPIO 26 | Master In Slave Out |
+| **CS** | GPIO 15 | HSPI Chip Select (`PIN_SD_CS`) |
+| **SCK** | GPIO 25 | HSPI Clock @ 4 MHz (`PIN_SD_SCK`) |
+| **MOSI** | GPIO 13 | Master Out Slave In (`PIN_SD_MOSI`) |
+| **MISO** | GPIO 26 | Master In Slave Out (`PIN_SD_MISO`; probes `GPIO 12` fallback at boot) |
 | **VCC / GND** | 3.3V / GND | Regulated logic power and ground |
 
 ### Additional Peripherals
 | Peripheral | Pin | Type | Notes |
 |---|---|---|---|
-| **Menu Button** | GPIO 4 | Input (Pull-up) | Active LOW debounced button |
-| **Select Button** | GPIO 16 | Input (Pull-up) | Active LOW debounced button |
-| **Passive Buzzer** | GPIO 14 | PWM Output | Driven via ESP32 LEDC channel |
-| **Status RGB LED** | GPIO 27 | WS2812B Data | Single pixel or short strip |
+| **Menu Button** | GPIO 4 | Input (`INPUT_PULLUP`) | Active LOW debounced button (`PIN_BTN_MENU`) |
+| **Select Button** | GPIO 16 | Input (`INPUT_PULLUP`) | Debounced select button (`PIN_BTN_SELECT`) |
+| **Buzzer** | GPIO 19 | PWM / DC Output | Passive PWM or Active DC via ESP32 LEDC ch 1 (`PIN_BUZZER`) |
+| **Analog RGB Strip** | GPIO 27 (R), 22 (G), 21 (B) | LEDC PWM (5 kHz) | 5V 5050 common-anode strip via 3x N-channel MOSFETs (ch 2–4) |
 
 ---
 
@@ -80,11 +80,15 @@ In STΔN studio, the display driver is configured directly using `LovyanGFX` ins
    ```bash
    cd bambu-telemetry-dashboard
    ```
-2. Verify dependencies and compile the firmware:
+2. Create `src/secrets.h` from the template and enter your 2.4 GHz Wi-Fi and Bambu Lab printer LAN credentials (`WIFI_SSID`, `WIFI_PASSWORD`, `PRINTER_IP`, `PRINTER_SN`, `PRINTER_LAN_CODE`):
+   ```bash
+   cp src/secrets.h.example src/secrets.h
+   ```
+3. Verify dependencies and compile the firmware:
    ```bash
    pio run
    ```
-3. Connect your ESP32 to your PC via USB and upload:
+4. Connect your ESP32 to your PC via USB and upload:
    ```bash
    pio run -t upload
    ```
@@ -92,11 +96,11 @@ In STΔN studio, the display driver is configured directly using `LovyanGFX` ins
    ```bash
    pio run -t upload --upload-port COM11
    ```
-4. Monitor serial logs at 115200 baud:
+5. Monitor serial logs at 115200 baud:
    ```bash
    pio device monitor -b 115200
    ```
-5. **Wireless OTA Updates (Dual OTA)**:
+6. **Wireless OTA Updates (Dual OTA)**:
    - **Web OTA**: Upload compiled `.bin` firmware via the dashboard (`POST /api/system/update`) with live upload progress tracking.
    - **ArduinoOTA**: Flash over Wi-Fi on port `3232` targeting hostname `bambu-desk-monitor` (automatically pauses MQTT during flashing).
 
@@ -303,7 +307,7 @@ python tools/render_doc_images.py --out-dir docs/images
 
 | Symptom | Cause | Solution |
 |---|---|---|
-| Screen displays white screen | SPI wiring issue or inverted reset | Check GPIO 4 (RESET) and GPIO 2 (DC) connections; verify 3.3V power |
+| Screen displays white screen | SPI wiring issue or inverted reset | Check GPIO 5 (CS), GPIO 18 (RESET), GPIO 23 (DC), GPIO 17 (MOSI), and GPIO 14 (SCK); verify 3.3V power |
 | Edge static / noise line | GRAM coordinate offset mismatch | Set correct tab flag or adjust offset in `src/ui.cpp` |
 | Web app fails to reach ESP32 | Browser PNA block or wrong IP | Run `AUTO_SETUP_VERCEL.bat` or use `START_ADMIN_PANEL.bat` on localhost |
 | MQTT disconnects from Bambu | TLS certificate or password mismatch | Verify Bambu Lab printer IP, Access Code, and Serial Number in config |

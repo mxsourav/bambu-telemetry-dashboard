@@ -30,7 +30,7 @@ For the in-depth hardware, wiring, and driver troubleshooting manual, see [docs/
 | **Web PWA & RLE Screen Stream** | 🟢 Production | Browser / Vercel | RLE delta compression, WebSockets | visionOS dark UI, live screen mirror, RGB color wheel, D-Pad |
 | **MicroSD FAT File Explorer** | 🟢 Production | ESP32 Core 0 | HSPI (GPIO 13/15/25/26) | Remote SD card file browser, asset management, and Web/ArduinoOTA updates |
 | **Dual OTA Firmware Updates** | 🟢 Production | ESP32 Core 0 | HTTP `/api/system/update` & ArduinoOTA (:3232) | Live upload progress bar in Web UI plus `bambu-desk-monitor` network OTA |
-| **Music Sync RGB LED Mode** | 🟢 Production | ESP32 Core 1 | WS2812B LED Strip (GPIO 27) | Transient beat flash engine with white strobe accent and Core 1 flash guard |
+| **Music Sync RGB LED Mode** | 🟢 Production | ESP32 Core 1 | Analog RGB Strip (GPIO 27/22/21) | Transient beat flash engine with white strobe accent and Core 1 flash guard |
 | **Dynamic Printer IP Discovery** | 🟢 Production | ESP32 Core 0 | Subnet Port-8883 Scan & `/api/printer/ip` | Auto-discovers dynamic Bambu Lab LAN IP and avoids needless TLS handshakes |
 | **Render Cloud Backend** | 🟢 Deployed | Render Cloud | Python 3.11 / FastAPI | 24/7 cloud fallback for AI inference and Spotify token refresh |
 | **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 43 unit tests covering backend APIs, audio rules, asset pipelines & CLI tools |
@@ -110,7 +110,7 @@ The desk companion runs at 100 FPS on FreeRTOS Core 1, rendering anti-aliased sq
                  | SPI (40 MHz)      | SPI (4 MHz)     | GPIO
                  v                   v                 v
           +-------------+     +-------------+   +---------------+
-          | ST7735 LCD  |     | MicroSD FAT |   | WS2812B / Spk |
+          | ST7735 LCD  |     | MicroSD FAT |   | RGB / Buzzer  |
           |  (160x128)  |     | File System |   | Menu / Select |
           +-------------+     +-------------+   +---------------+
 ```
@@ -121,35 +121,35 @@ The desk companion runs at 100 FPS on FreeRTOS Core 1, rendering anti-aliased sq
 
 Target board: ESP32 DevKit v1 (30-pin, dual-core Tensilica Xtensa LX6 @ 240 MHz).
 
-### ST7735 1.8-inch TFT Display (SPI)
+### ST7735 1.8-inch TFT Display (VSPI)
 | Display Pin | ESP32 GPIO | Description |
 |---|---|---|
 | VCC | 3.3V or 5V | Power supply (matches module regulator) |
 | GND | GND | Ground |
-| CS | GPIO 5 | Chip Select |
-| RESET | GPIO 4 | Hardware Reset |
-| A0 / DC | GPIO 2 | Data / Command Control |
-| SDA / MOSI | GPIO 23 | VSPI MOSI (Hardware SPI) |
-| SCK / SCLK | GPIO 18 | VSPI SCK (Hardware SPI @ 40 MHz) |
-| LED / BL | 3.3V | Backlight power |
+| CS | GPIO 5 | Chip Select (`PIN_TFT_CS`) |
+| RESET | GPIO 18 | Hardware Reset (`PIN_TFT_RST`) |
+| A0 / DC | GPIO 23 | Data / Command Control (`PIN_TFT_DC`) |
+| SDA / MOSI | GPIO 17 | VSPI MOSI (`PIN_TFT_MOSI`) |
+| SCK / SCLK | GPIO 14 | VSPI SCK @ 40 MHz (`PIN_TFT_SCLK`) |
+| LED / BL | 3.3V | Hardwired backlight (`PIN_TFT_BL = -1`) |
 
 ### MicroSD Card Reader (HSPI)
 | MicroSD Pin | ESP32 GPIO | Description |
 |---|---|---|
-| CS | GPIO 15 | HSPI Chip Select |
-| SCK | GPIO 25 | Software/Hardware SPI Clock |
-| MOSI | GPIO 13 | Master Out Slave In |
-| MISO | GPIO 26 | Master In Slave Out |
+| CS | GPIO 15 | HSPI Chip Select (`PIN_SD_CS`) |
+| SCK | GPIO 25 | HSPI Clock @ 4 MHz (`PIN_SD_SCK`) |
+| MOSI | GPIO 13 | Master Out Slave In (`PIN_SD_MOSI`) |
+| MISO | GPIO 26 | Master In Slave Out (`PIN_SD_MISO`; probes `GPIO 12` fallback) |
 | VCC | 3.3V / 5V | Power supply |
 | GND | GND | Ground |
 
 ### Peripherals and Inputs
 | Component | ESP32 GPIO | Configuration |
 |---|---|---|
-| Menu Button | GPIO 4 | Active LOW, internal pull-up |
-| Select Button | GPIO 16 | Active LOW, internal pull-up |
-| Status LED | GPIO 27 | WS2812B Addressable RGB strip |
-| Buzzer | GPIO 14 | Passive buzzer driven by LEDC PWM |
+| Menu Button | GPIO 4 | Active LOW, internal `INPUT_PULLUP` (`PIN_BTN_MENU`) |
+| Select Button | GPIO 16 | Internal `INPUT_PULLUP` (`PIN_BTN_SELECT`) |
+| Analog RGB Strip | GPIO 27 (R), 22 (G), 21 (B) | 5V 5050 common-anode via MOSFETs, LEDC 5 kHz PWM (ch 2–4) |
+| Buzzer | GPIO 19 | Passive PWM or Active DC buzzer via LEDC ch 1 (`PIN_BUZZER`) |
 
 ---
 
@@ -266,10 +266,12 @@ The ESP32 runs a multi-threaded HTTP server on port 80 with CORS and Private Net
 For a full step-by-step wiring guide, display offset troubleshooting, and environment configuration, refer to the [Setup & Deployment Guide](docs/SETUP_GUIDE.md).
 
 ### 1. Build and Flash Firmware with PlatformIO
-Clone the repository and compile the firmware:
+Clone the repository, create `src/secrets.h` from the example template, and compile the firmware:
 ```bash
 git clone https://github.com/mxsourav/bambu-telemetry-dashboard.git
 cd bambu-telemetry-dashboard
+cp src/secrets.h.example src/secrets.h
+# Edit src/secrets.h with your 2.4 GHz Wi-Fi and Bambu printer LAN credentials
 pio run
 ```
 Connect your ESP32 via USB and flash:
