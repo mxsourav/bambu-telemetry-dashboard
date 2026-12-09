@@ -6,6 +6,7 @@
 [![Graphics Engine](https://img.shields.io/badge/LovyanGFX-100%20FPS%20DMA-007acc.svg?style=flat-square)]()
 [![Web Platform](https://img.shields.io/badge/PWA-visionOS%20Dark-6366f1.svg?style=flat-square)](https://web-tau-five-60.vercel.app/)
 [![Cloud Backend](https://img.shields.io/badge/Render-FastAPI%20Gateway-46e3b7.svg?style=flat-square&logo=render)](https://dashboard.render.com/)
+[![AI Cortex](https://img.shields.io/badge/AI%20Cortex-NVIDIA%20NIM%20%2B%20Dahl-76b900.svg?style=flat-square&logo=nvidia)](#autonomous-ai-cognitive-cortex-nvidia-nim)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg?style=flat-square&logo=python)](https://python.org)
 [![FreeRTOS](https://img.shields.io/badge/FreeRTOS-Dual%20Core%20SMP-blue.svg?style=flat-square)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](#license)
@@ -20,14 +21,16 @@ For the in-depth hardware, wiring, and driver troubleshooting manual, see [docs/
 
 | Subsystem / Feature | Status | Core / Runtime | Protocol / Interface | Highlights |
 |---|---|---|---|---|
-| **LovyanGFX Vector Pipeline** | 🟢 Production | ESP32 Core 1 | Hardware VSPI (40 MHz DMA) | Double-buffered 160×128 rendering at 100 FPS with anti-aliasing |
+| **LovyanGFX Vector Pipeline** | 🟢 Production | ESP32 Core 1 | Hardware VSPI (40 MHz DMA) | Double-buffered 160×128 rendering (100 FPS Desk Pet, 30 FPS UI, 10 FPS static image) |
 | **Bambu Lab Telemetry Engine** | 🟢 Production | ESP32 Core 0 | MQTT over SSL/TLS (Port 8883) | Live nozzle/bed thermals, layer counts, print progress %, and fan status |
 | **Autonomous Desk Pet** | 🟢 Production | ESP32 Core 1 | Parametric Squircle & Bezier Easing | 11 parametric emotional states with dynamic Disney eyelid easing |
 | **Beat & Genre Audio Engine** | 🟢 Production | Windows (WASAPI) | 44.1 kHz FFT & Autocorrelation | Real-time dance choreography & genre classification (Hip-Hop, EDM, Rock) |
 | **PC Hardware Monitor HUD** | 🟢 Production | Windows Host | HTTP REST (`/api/pc/stats`) | CPU, GPU, RAM utilization, and thermals pushed every second |
 | **AI Cognitive Cortex** | 🟢 Production | Host / Cloud | NVIDIA NIM & Dahl Global (`:8765`) | Zero-cold-start dual-provider inference, sentinels, ASCII display sanitizer & CLI |
 | **Local Admin Server & Proxy** | 🟢 Production | Python 3.10+ | Port 3000, PNA/CORS reverse proxy | Auto-probes ESP32 IP and serves dashboard with zero browser blocks |
-| **Web PWA & RLE Screen Stream** | 🟢 Production | Browser / Vercel | RLE delta compression, WebSockets | visionOS dark UI, live screen mirror, RGB color wheel, D-Pad |
+| **Web PWA & RLE Screen Stream** | 🟢 Production | Browser / Vercel | RLE delta compression over HTTP REST | visionOS dark UI, live screen mirror, RGB color wheel, D-Pad |
+| **Spotify OAuth & Media Sync** | 🟢 Production | ESP32 Core 0 / Host | Spotify Web API & Windows GSMTC | Persistent OAuth pairing, 160×128 JPEG cover art cache (`/art.jpg`), & lyrics |
+| **Custom Image & Asset Pipeline** | 🟢 Production | Python 3.10+ / ESP32 RAM | Direct RGB565/JPEG & PROGMEM tools | Push custom images (`test_push_image.py`) & sync `web_ui.h` / `pwa_assets.h` |
 | **MicroSD FAT File Explorer** | 🟢 Production | ESP32 Core 0 | HSPI (GPIO 13/15/25/26) | Remote SD card file browser, asset management, and Web/ArduinoOTA updates |
 | **Dual OTA Firmware Updates** | 🟢 Production | ESP32 Core 0 | HTTP `/api/system/update` & ArduinoOTA (:3232) | Live upload progress bar in Web UI plus `bambu-desk-monitor` network OTA |
 | **Music Sync RGB LED Mode** | 🟢 Production | ESP32 Core 1 | Analog RGB Strip (GPIO 27/22/21) | Transient beat flash engine with white strobe accent and Core 1 flash guard |
@@ -90,7 +93,7 @@ The desk companion runs at 100 FPS on FreeRTOS Core 1, rendering anti-aliased sq
 |  +-------------+-------------+       +---------------+---------------+  |
 +----------------|-------------------------------------|------------------+
                  | HTTP POST /api/spotify/now          | HTTP GET/POST
-                 | HTTP POST /api/pc/stats             | WebSocket / RLE
+                 | HTTP POST /api/pc/stats             | HTTP / RLE Stream
                  v                                     v
 +-------------------------------------------------------------------------+
 |                                ESP32 FIRMWARE                           |
@@ -232,7 +235,7 @@ The ESP32 runs a multi-threaded HTTP server on port 80 with CORS and Private Net
   - Body: `{"mood": "happy", "seconds": 10}` or `{"mood": "treat"}` (Moods: `neutral`, `happy`, `sad`, `crying`, `angry`, `surprised`, `wink`, `sleepy`, `yawn`, `sleeping`, `deep_sleep`)
 - `GET /api/pet/mood`: Read live companion mood and sensory state.
   - Response: `{"mood": "neutral", "anger": 0, "music": false, "vibe": 1, "genre": "Auto", "vibe_style": 0, "sounds": 1, "night": false, "weather_c": 24.0, "sick": 0, "hour": "12:00"}`
-- `GET` / `POST /api/screen` & `GET` / `POST /api/mode`: Query or switch active TFT view (`pet`, `printer`, `pc_hud`, `weather`, `ai`, `spotify`, `lyrics`), optionally persisting `default_screen` (`{"screen": "pet", "save_default": true}`).
+- `GET` / `POST /api/screen` & `GET` / `POST /api/mode`: Query or switch active TFT view (`pet`, `printer`, `pc_hud`, `weather`, `ai`, `spotify`, `lyrics`, `image`, `clock`, `timer`, `menu`, `ledlist`, `about`), optionally persisting `default_screen` (`{"screen": "pet", "save_default": true}`).
 - `POST /api/notify`: Show a timed banner overlay on the 160×128 TFT (`{"title": "Alert", "msg": "Print at 50%", "duration": 4000}`).
 
 ### Media, Album Art, and PC Telemetry
@@ -248,12 +251,12 @@ The ESP32 runs a multi-threaded HTTP server on port 80 with CORS and Private Net
 - `GET /api/control/screen_rle`: Stream run-length encoded (RLE) delta buffer for the web canvas mirror.
 - `POST /api/control/button`: Inject virtual D-Pad / button events (`{"btn": "menu", "action": "click"}` — `btn`: `up`, `down`, `left`, `right`, `ok`/`select`, `back`, `home`, `menu`; `action`: `click`, `double`, `long`).
 - `POST /api/display/image` & `POST /api/display/clear`: Push a custom JPEG/RGB565 image directly to RAM or clear back to telemetry.
-- `POST /api/led/set`: Control WS2812B mode (`"auto"`, `"off"`, `"rainbow"`, `"music"` or numeric `0–9`), custom RGB (`{"r": 0, "g": 255, "b": 180}`), and `brightness`.
+- `POST /api/led/set`: Control Analog RGB LED mode (`"auto"`, `"off"`, `"rainbow"`, `"music"`, `"music_sync"`, or numeric `0–9`: `0=auto`, `1=off`, `2=rainbow`, `3=red`, `4=green`, `5=blue`, `6=white`, `7=amber`, `8=custom`, `9=music`), custom RGB (`{"r": 0, "g": 255, "b": 180}`), and `brightness` (10–100%, capped at `LED_MAX_BRIGHTNESS=200` PWM duty).
 - `GET` / `POST /api/buzzer/mode` & `GET` / `POST /api/buzzer/test`: Configure buzzer mode or trigger test patterns (`1`, `2`/`complete`, `click`, `alarm`/`siren`).
 
 ### System, Storage, and Settings
-- `GET /api/status`: Return WiFi RSSI, IP, free heap, uptime, Bambu print state, thermals, LED/buzzer state, SD usage, and `printer_ip`.
-- `GET` / `POST /api/settings`: Read or update persisted device settings (`theme_light`, `clock_12h`, `brightness`, `siren_mode`, `pet_sounds`, `pet_music_vibe`, `pet_show_stats`, `pet_show_music`, `default_screen`).
+- `GET /api/status`: Return WiFi RSSI, IP, free heap, uptime, Bambu print state, thermals, LED/buzzer state, SD usage, `app_mode`, `theme_light`, `clock_12h`, `led_inverted`, `custom_image`, and `printer_ip`.
+- `GET` / `POST /api/settings`: Read or update persisted device settings (`theme_light`, `clock_12h`, `buzzer_mode`, `brightness`, `led_override`, `led_inverted`, `siren_mode`, `pet_sounds`, `pet_music_vibe`, `pet_sick`, `pet_show_stats`, `pet_show_music`, `default_screen`; responses also include `current_screen` and `pc_hud_latched`).
 - `GET` / `POST /api/ai/config`: Read or store NVIDIA NIM / Dahl Global model and endpoint settings in NVS.
 - `GET /api/printer/ip` / `POST /api/printer/ip`: Query or override the discovered Bambu Lab printer LAN IP (`{"ip": "192.168.x.x"}`).
 - `GET /api/fs/list`, `GET /api/fs/download`, `POST /api/fs/upload`, `POST /api/fs/delete`: Browse and manage MicroSD FAT32 files over HTTP.
@@ -270,7 +273,7 @@ Clone the repository, create `src/secrets.h` from the example template, and comp
 ```bash
 git clone https://github.com/mxsourav/bambu-telemetry-dashboard.git
 cd bambu-telemetry-dashboard
-cp src/secrets.h.example src/secrets.h
+cp src/secrets.h.example src/secrets.h   # Windows CMD: copy src\secrets.h.example src\secrets.h
 # Edit src/secrets.h with your 2.4 GHz Wi-Fi and Bambu printer LAN credentials
 pio run
 ```
@@ -326,8 +329,8 @@ When accessing the hosted app (`https://web-tau-five-60.vercel.app/`):
 Deploy the Python FastAPI backend to Render using Blueprint:
 1. In [Render Dashboard](https://dashboard.render.com/), select **New +** -> **Blueprint**.
 2. Connect `bambu-telemetry-dashboard` (Render reads `backend/render.yaml`).
-3. Set environment variables: `NVIDIA_API_KEY`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`.
-4. The service will be live at `https://stan-desk-station-backend.onrender.com`.
+3. Set environment variables: `NVIDIA_API_KEY`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` (optional overrides: `NVIDIA_MODEL`, `NVIDIA_BASE_URL`).
+4. The service will be live at `https://stan-desk-station-backend.onrender.com` (or run locally with `uvicorn backend.main:app --reload`).
 
 ### 6. Spotify Integration & Token Pairing
 To authenticate Spotify for permanent headless playback tracking:

@@ -83,8 +83,10 @@ In STΔN studio, the display driver is configured directly using `LovyanGFX` ins
 2. Create `src/secrets.h` from the template and enter your 2.4 GHz Wi-Fi and Bambu Lab printer LAN credentials (`WIFI_SSID`, `WIFI_PASSWORD`, `PRINTER_IP`, `PRINTER_SN`, `PRINTER_LAN_CODE`):
    ```bash
    cp src/secrets.h.example src/secrets.h
+   # Windows CMD / PowerShell:
+   copy src\secrets.h.example src\secrets.h
    ```
-3. Verify dependencies and compile the firmware:
+3. Verify dependencies and compile the firmware (`platformio.ini` uses `espressif32@6.9.0`, `min_spiffs.csv`, and `-DMQTT_MAX_PACKET_SIZE=4096`):
    ```bash
    pio run
    ```
@@ -117,7 +119,7 @@ pip install winsdk psutil requests urllib3 soundcard numpy scipy pillow
 ```
 
 ### One-Click Autonomous Launch
-Double-click `STAN_AUTONOMOUS_START.bat` in the repository root (or `start_all_autonomous.bat` to start the silent background sync directly). This script:
+Double-click `STAN_AUTONOMOUS_START.bat` in the repository root (or `start_all_autonomous.bat` to start the silent background sync directly, or `Start_Spotify_Desk_Sync.bat` to run `tools/spotify_desk_sync.py` in a visible console). This script:
 1. **Verifies Windows Mobile Hotspot**: Ensures your laptop's hotspot is enabled on `192.168.137.1` so the ESP32 can connect securely.
 2. **Registers Startup Registry Entry**: Configures Windows to silently launch `tools/start_sync_silent.vbs` on boot.
 3. **Spawns Daemons**: Launches `tools/spotify_desk_sync.py` and `tools/audio_beat_analyzer.py` in the background.
@@ -126,7 +128,7 @@ Double-click `STAN_AUTONOMOUS_START.bat` in the repository root (or `start_all_a
 To interact with the pet at any time:
 ```bash
 TALK_TO_STAN.bat
-# Or pass --url / --timeout options directly:
+# Or double-click tools\chat_with_stan.bat, or pass --url / --timeout options directly:
 python tools/talk_to_pet.py --url http://127.0.0.1:8765/api/ai/ask --timeout 12 "How is my print doing?"
 ```
 To run the standalone WASAPI beat analyzer with an ASCII terminal HUD:
@@ -206,12 +208,23 @@ A 24/7 cloud API gateway is provided in `backend/` to provide AI intelligence an
 1. In the [Render Dashboard](https://dashboard.render.com/), choose **New +** -> **Blueprint**.
 2. Select your `bambu-telemetry-dashboard` repository.
 3. Render automatically picks up `backend/render.yaml`:
-   - **Runtime**: Python 3.11 with FastAPI / Uvicorn.
+   - **Runtime**: Python `3.11.8` with FastAPI / Uvicorn (`uvicorn backend.main:app --host 0.0.0.0 --port $PORT`).
    - **Environment Variables**:
      - `NVIDIA_API_KEY`: NVIDIA NIM API Key.
+     - `NVIDIA_MODEL`: Model ID (defaults to `nvidia/nemotron-3.5-bolt-e4b`).
+     - `NVIDIA_BASE_URL`: Optional OpenAI-compatible NIM base URL (defaults to `https://integrate.api.nvidia.com/v1`).
      - `SPOTIFY_CLIENT_ID`: Spotify Developer Client ID.
      - `SPOTIFY_CLIENT_SECRET`: Spotify Developer Client Secret.
-4. Access the cloud gateway at `https://stan-desk-station-backend.onrender.com/api/status`.
+4. Access the cloud gateway at `https://stan-desk-station-backend.onrender.com/api/status`, or test locally:
+   ```bash
+   uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+   ```
+5. **Cloud Backend Endpoints (`backend/main.py`)**:
+   - `GET /`: Service availability and endpoint list.
+   - `GET /api/status`: Render health check, `ai_ready` flag, and active `primary_model`.
+   - `POST /api/music/classify`: Rule-based + NIM genre classifier returning `genre`, `vibe_style`, and `source`.
+   - `POST /api/ai/ask`: Cloud LLM completion endpoint (`prompt`, optional `system_prompt`, `temperature`).
+   - `GET /api/weather`: Open-Meteo current weather lookup (`lat`, `lon`, `city`) with offline fallback.
 
 ---
 
@@ -300,6 +313,12 @@ python tools/render_doc_images.py --out-dir docs/images
 | `ai` | `ai_stats`, `cortex` | AI Cognitive Cortex status view |
 | `spotify` | — | Spotify now-playing metadata and album art |
 | `lyrics` | `spotify_lyrics` | Synchronized lyric display view |
+| `image` | `custom_image` | Custom pushed JPEG/RGB565 display image view |
+| `clock` | — | Full-screen NTP clock view |
+| `timer` | — | Countdown timer picker and active timer view |
+| `menu` | `settings` | Device settings list menu |
+| `ledlist` | `led` | Analog RGB LED preset and mode selector |
+| `about` | — | Device firmware and hardware info view |
 
 ---
 
