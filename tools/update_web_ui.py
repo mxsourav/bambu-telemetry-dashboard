@@ -3,20 +3,21 @@
 tools/update_web_ui.py
 Redesigns web/index.html:
 1. PWA installable (manifest, service worker, meta tags, install prompt button)
-2. Removes all emojis and replaces with clean SVG icons / typography
+2. Removes emojis and replaces them with clean SVG icons / typography
 3. Fixes mobile paddings, grid alignment, and touch targets
-4. Rebuilds src/web_ui.h gzipped array
+4. Optionally rebuilds src/web_ui.h gzipped array
 """
-import re
-import gzip
+
+import argparse
 import os
+import sys
 
-with open("web/index.html", "r", encoding="utf-8") as f:
-    html = f.read()
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_HTML_PATH = os.path.join(REPO_ROOT, "web", "index.html")
+DEFAULT_HEADER_PATH = os.path.join(REPO_ROOT, "src", "web_ui.h")
 
-# 1. PWA Header tags
-old_head = '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">'
-new_head = """<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+OLD_HEAD = '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">'
+NEW_HEAD = """<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#08080a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,10 +27,7 @@ new_head = """<meta name="viewport" content="width=device-width,initial-scale=1,
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="apple-touch-icon" href="/icon-192.png">"""
 
-html = html.replace(old_head, new_head)
-
-# 2. Refine Body & App container CSS for perfect paddings
-old_body_css = """body{
+OLD_BODY_CSS = """body{
   background:var(--bg);
   color:var(--txt);
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,sans-serif;
@@ -41,7 +39,7 @@ old_body_css = """body{
 }
 .app{width:100%;max-width:440px;display:flex;flex-direction:column;gap:14px;}"""
 
-new_body_css = """body{
+NEW_BODY_CSS = """body{
   background:var(--bg);
   color:var(--txt);
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,sans-serif;
@@ -71,10 +69,7 @@ new_body_css = """body{
 .pwa-btn:hover{background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.25);}
 .pwa-btn:active{transform:scale(0.96);}"""
 
-html = html.replace(old_body_css, new_body_css)
-
-# 3. Add PWA Install Button to Header
-old_header = """  <!-- Header -->
+OLD_HEADER = """  <!-- Header -->
   <div class="header">
     <div class="brand">STΔN <span>studio.</span></div>
     <div class="badge" onclick="openIpModal()">
@@ -83,7 +78,7 @@ old_header = """  <!-- Header -->
     </div>
   </div>"""
 
-new_header = """  <!-- Header -->
+NEW_HEADER = """  <!-- Header -->
   <div class="header">
     <div class="brand">STΔN <span>studio.</span></div>
     <div style="display:flex;align-items:center;gap:6px;">
@@ -98,59 +93,10 @@ new_header = """  <!-- Header -->
     </div>
   </div>"""
 
-html = html.replace(old_header, new_header)
+OLD_FILE_ROW = "row.innerHTML = `<div class=\"file-name\"><span>${f.dir?'📁':'📄'}</span><span>${f.name}</span><span style=\"color:var(--txt-muted);font-size:0.65rem;\">(${sizeStr})</span></div>"
+NEW_FILE_ROW = "row.innerHTML = `<div class=\"file-name\"><span>${f.dir ? '<svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"var(--cyan)\" style=\"vertical-align:middle;margin-right:4px;\"><path d=\"M10 4H4c-1.1 0-2 .9-2 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z\"/></svg>' : '<svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"var(--txt-muted)\" style=\"vertical-align:middle;margin-right:4px;\"><path d=\"M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z\"/></svg>'}</span><span>${f.name}</span><span style=\"color:var(--txt-muted);font-size:0.65rem;\">(${sizeStr})</span></div>"
 
-# 4. Remove Emojis from Warning Banner
-html = html.replace("<span>⚠️ Browser HTTPS Restriction</span>",
-                    """<svg viewBox="0 0 24 24" width="14" height="14" fill="#F87171"><path d="M12 2L1 21h22L12 2zm0 3.99L19.53 19H4.47L12 5.99zM11 10v4h2v-4h-2zm0 6v2h2v-2h-2z"/></svg><span>Browser HTTPS Restriction</span>""")
-
-html = html.replace('style="background:none;border:none;color:var(--txt-muted);cursor:pointer;font-size:0.9rem;">✕</button>',
-                    'style="background:none;border:none;color:var(--txt-muted);cursor:pointer;display:flex;align-items:center;padding:4px;"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" fill="none" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg></button>')
-
-html = html.replace('👉 Open Local Monitor (http://<span class="bannerDirectIp">192.168.0.154</span>)',
-                    '<span>Open Local Monitor (http://<span class="bannerDirectIp">192.168.0.154</span>)</span><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M5 13h11.86l-5.43 5.43 1.42 1.42L21.14 12l-8.29-7.85-1.42 1.42L16.86 11H5v2z"/></svg>')
-
-html = html.replace('👉 Open Direct Link (http://<span class="bannerDirectIp">192.168.0.154</span>)',
-                    '<span>Open Direct Link (http://<span class="bannerDirectIp">192.168.0.154</span>)</span>')
-
-# 5. Remove Emojis from D-Pad titles
-html = html.replace('title="Up (▲)"', 'title="Up"')
-html = html.replace('title="Left (◀)"', 'title="Left"')
-html = html.replace('title="Right (▶)"', 'title="Right"')
-html = html.replace('title="Down (▼)"', 'title="Down"')
-
-# 6. Remove Emojis from Buzzer Siren
-html = html.replace('🚨 Siren', 'Siren')
-
-# 7. Remove Emojis from Pet Health & Moods
-html = html.replace('🤒 Sick', 'Sick')
-html = html.replace('🌡️ Fever', 'Fever')
-html = html.replace('😤 Angry', 'Angry')
-html = html.replace('😢 Sad', 'Sad')
-html = html.replace('😭 Cry', 'Cry')
-html = html.replace('🕺 Dance', 'Dance')
-html = html.replace('🎉 Party', 'Party')
-html = html.replace('💊 Treat', 'Treat')
-
-# 8. Remove Emojis from JavaScript
-html = html.replace('"✓ Connected! (RSSI: "', '"Connected (RSSI: "')
-html = html.replace('"✓ Connected"', '"Connected"')
-html = html.replace('"❌ "', '""')
-html = html.replace("'⚠️ Please tap above to select a file first!'", "'Please select a file first.'")
-html = html.replace("`✓ Uploaded ${f.name} successfully!`", "`Uploaded ${f.name} successfully.`")
-html = html.replace('"⏳ Pushing image to display..."', '"Pushing image to display..."')
-html = html.replace('"⏳ Retrying push..."', '"Retrying push..."')
-html = html.replace('"✓ Pushed image to display successfully!"', '"Pushed image to display successfully."')
-html = html.replace('"❌ Push failed: "', '"Push failed: "')
-html = html.replace('"✓ Display reset to live UI"', '"Display reset to live UI"')
-
-# Replace file icons in JS
-old_file_row = "row.innerHTML = `<div class=\"file-name\"><span>${f.dir?'📁':'📄'}</span><span>${f.name}</span><span style=\"color:var(--txt-muted);font-size:0.65rem;\">(${sizeStr})</span></div>"
-new_file_row = "row.innerHTML = `<div class=\"file-name\"><span>${f.dir ? '<svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"var(--cyan)\" style=\"vertical-align:middle;margin-right:4px;\"><path d=\"M10 4H4c-1.1 0-2 .9-2 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z\"/></svg>' : '<svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"var(--txt-muted)\" style=\"vertical-align:middle;margin-right:4px;\"><path d=\"M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z\"/></svg>'}</span><span>${f.name}</span><span style=\"color:var(--txt-muted);font-size:0.65rem;\">(${sizeStr})</span></div>"
-html = html.replace(old_file_row, new_file_row)
-
-# 9. Append PWA Service Worker & Install Handler to JS
-pwa_script = """
+PWA_SCRIPT = """
 // --- PWA Installation & Service Worker ---
 let deferredPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
@@ -188,10 +134,125 @@ if ('serviceWorker' in navigator) {
 }
 """
 
-# Insert before closing </script>
-html = html.replace("pollStatus();\n</script>", "pollStatus();\n" + pwa_script + "\n</script>")
+SIMPLE_REPLACEMENTS = [
+    (
+        "<span>⚠️ Browser HTTPS Restriction</span>",
+        """<svg viewBox="0 0 24 24" width="14" height="14" fill="#F87171"><path d="M12 2L1 21h22L12 2zm0 3.99L19.53 19H4.47L12 5.99zM11 10v4h2v-4h-2zm0 6v2h2v-2h-2z"/></svg><span>Browser HTTPS Restriction</span>""",
+    ),
+    (
+        'style="background:none;border:none;color:var(--txt-muted);cursor:pointer;font-size:0.9rem;">✕</button>',
+        'style="background:none;border:none;color:var(--txt-muted);cursor:pointer;display:flex;align-items:center;padding:4px;"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" fill="none" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg></button>',
+    ),
+    (
+        '👉 Open Local Monitor (http://<span class="bannerDirectIp">192.168.0.154</span>)',
+        '<span>Open Local Monitor (http://<span class="bannerDirectIp">192.168.0.154</span>)</span><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M5 13h11.86l-5.43 5.43 1.42 1.42L21.14 12l-8.29-7.85-1.42 1.42L16.86 11H5v2z"/></svg>',
+    ),
+    (
+        '👉 Open Direct Link (http://<span class="bannerDirectIp">192.168.0.154</span>)',
+        '<span>Open Direct Link (http://<span class="bannerDirectIp">192.168.0.154</span>)</span>',
+    ),
+    ('title="Up (▲)"', 'title="Up"'),
+    ('title="Left (◀)"', 'title="Left"'),
+    ('title="Right (▶)"', 'title="Right"'),
+    ('title="Down (▼)"', 'title="Down"'),
+    ("🚨 Siren", "Siren"),
+    ("🤒 Sick", "Sick"),
+    ("🌡️ Fever", "Fever"),
+    ("😤 Angry", "Angry"),
+    ("😢 Sad", "Sad"),
+    ("😭 Cry", "Cry"),
+    ("🕺 Dance", "Dance"),
+    ("🎉 Party", "Party"),
+    ("💊 Treat", "Treat"),
+    ('"✓ Connected! (RSSI: "', '"Connected (RSSI: "'),
+    ('"✓ Connected"', '"Connected"'),
+    ('"❌ "', '""'),
+    ("'⚠️ Please tap above to select a file first!'", "'Please select a file first.'"),
+    ("`✓ Uploaded ${f.name} successfully!`", "`Uploaded ${f.name} successfully.`"),
+    ('"⏳ Pushing image to display..."', '"Pushing image to display..."'),
+    ('"⏳ Retrying push..."', '"Retrying push..."'),
+    ('"✓ Pushed image to display successfully!"', '"Pushed image to display successfully."'),
+    ('"❌ Push failed: "', '"Push failed: "'),
+    ('"✓ Display reset to live UI"', '"Display reset to live UI"'),
+    (OLD_FILE_ROW, NEW_FILE_ROW),
+]
 
-with open("web/index.html", "w", encoding="utf-8") as f:
-    f.write(html)
 
-print("Updated web/index.html successfully!")
+def transform_web_ui_html(html):
+    """Apply PWA tags, SVG icon cleanup, and layout CSS refinements idempotently."""
+    if OLD_HEAD in html:
+        html = html.replace(OLD_HEAD, NEW_HEAD)
+
+    if OLD_BODY_CSS in html:
+        html = html.replace(OLD_BODY_CSS, NEW_BODY_CSS)
+
+    if OLD_HEADER in html and 'id="pwaInstallBtn"' not in html:
+        html = html.replace(OLD_HEADER, NEW_HEADER)
+
+    for old, new in SIMPLE_REPLACEMENTS:
+        html = html.replace(old, new)
+
+    if "navigator.serviceWorker.register" not in html:
+        html = html.replace("pollStatus();\n</script>", "pollStatus();\n" + PWA_SCRIPT + "\n</script>")
+
+    return html
+
+
+def update_web_ui(
+    html_path=DEFAULT_HTML_PATH,
+    header_path=DEFAULT_HEADER_PATH,
+    rebuild_header=False,
+    dry_run=False,
+):
+    """Update the web UI HTML file and optionally rebuild src/web_ui.h."""
+    if not os.path.isfile(html_path):
+        raise FileNotFoundError(f"Web UI HTML file not found: {html_path}")
+
+    with open(html_path, "r", encoding="utf-8") as f:
+        original = f.read()
+
+    updated = transform_web_ui_html(original)
+    changed = updated != original
+
+    if not dry_run and changed:
+        with open(html_path, "w", encoding="utf-8") as f:
+            f.write(updated)
+
+    if rebuild_header:
+        try:
+            from build_web_ui_header import build_web_ui_header
+        except ImportError:
+            from tools.build_web_ui_header import build_web_ui_header
+        build_web_ui_header(input_path=html_path, output_path=header_path, dry_run=dry_run)
+
+    status = "dry-run" if dry_run else ("updated" if changed else "unchanged")
+    print(f"Web UI {status}: {html_path}")
+    return changed
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="Apply PWA and SVG UI refinements to web/index.html")
+    parser.add_argument("--input", "-i", default=DEFAULT_HTML_PATH, help="Path to web/index.html")
+    parser.add_argument("--output-header", default=DEFAULT_HEADER_PATH, help="Path to src/web_ui.h")
+    parser.add_argument("--rebuild-header", action="store_true", help="Also rebuild src/web_ui.h after updating HTML")
+    parser.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    try:
+        update_web_ui(
+            html_path=args.input,
+            header_path=args.output_header,
+            rebuild_header=args.rebuild_header,
+            dry_run=args.dry_run,
+        )
+    except FileNotFoundError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

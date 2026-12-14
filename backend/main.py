@@ -115,9 +115,10 @@ def classify_music_genre(req: ClassifyRequest):
             match = re.search(r'\{.*\}', content, re.DOTALL)
             if match:
                 parsed = json.loads(match.group(0))
-                g = parsed.get("genre", "Pop")
                 style_map = {"Hip-Hop/Rap": 1, "EDM": 2, "Rock": 3, "Lofi": 4, "Ballad": 5, "Pop": 0}
-                return {"genre": g, "vibe_style": style_map.get(g, 0), "source": "nim_llm"}
+                raw_genre = parsed.get("genre", "Pop")
+                genre = raw_genre if raw_genre in style_map else "Pop"
+                return {"genre": genre, "vibe_style": style_map[genre], "source": "nim_llm"}
     except Exception:
         pass
 
@@ -148,6 +149,8 @@ def ask_ai(req: AskRequest):
             data = res.json()
             return {"reply": data["choices"][0]["message"]["content"]}
         raise HTTPException(status_code=res.status_code, detail=res.text)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

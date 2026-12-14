@@ -564,6 +564,165 @@ class ToolsTestCase(unittest.TestCase):
         with self.assertRaises(ValueError):
             render_doc_images.render_all(out_dir=tempfile.gettempdir(), only=["unknown_card"])
 
+    def test_build_web_ui_header_cli_generate_check_and_dry_run(self):
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+        import build_web_ui_header as builder
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            html_path = os.path.join(tmp_dir, "index.html")
+            header_path = os.path.join(tmp_dir, "web_ui.h")
+            with open(html_path, "w", encoding="utf-8") as f:
+                f.write("<html><body><h1>STAN</h1></body></html>")
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_dry = builder.main(["--input", html_path, "--output", header_path, "--dry-run"])
+            self.assertEqual(rc_dry, 0)
+            self.assertFalse(os.path.exists(header_path))
+            self.assertIn("[DRY-RUN]", buf.getvalue())
+
+            with redirect_stdout(io.StringIO()):
+                rc_gen = builder.main(["--input", html_path, "--output", header_path])
+            self.assertEqual(rc_gen, 0)
+            self.assertTrue(os.path.isfile(header_path))
+            with open(header_path, "r", encoding="utf-8") as f:
+                generated = f.read()
+            self.assertIn("WEB_UI_GZ[] PROGMEM", generated)
+
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(builder.main(["--input", html_path, "--output", header_path, "--check"]), 0)
+
+            with open(header_path, "w", encoding="utf-8") as f:
+                f.write("// stale\n")
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(builder.main(["--input", html_path, "--output", header_path, "--check"]), 1)
+
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                rc_missing = builder.main(["--input", os.path.join(tmp_dir, "missing.html")])
+            self.assertEqual(rc_missing, 1)
+            self.assertIn("Input HTML file not found", err_buf.getvalue())
+
+    def test_create_delta_icons_cli_main(self):
+        import io
+        from contextlib import redirect_stdout
+        import create_delta_icons
+
+        args = create_delta_icons.build_parser().parse_args([])
+        self.assertEqual(os.path.normpath(args.output_dir), os.path.normpath(create_delta_icons.DEFAULT_WEB_DIR))
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = create_delta_icons.main(["--output-dir", tmp_dir])
+            self.assertEqual(rc, 0)
+            self.assertIn("icon-delta.svg", os.listdir(tmp_dir))
+            self.assertIn("icon-512.png", os.listdir(tmp_dir))
+
+    def test_update_web_ui_import_safe_idempotent_and_dry_run(self):
+        import io
+        from contextlib import redirect_stdout
+        import tools.update_web_ui as uwi
+
+        sample = (
+            '<!DOCTYPE html><html><head>'
+            '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">'
+            '</head><body>\n'
+            '  <!-- Header -->\n'
+            '  <div class="header">\n'
+            '    <div class="brand">STΔN <span>studio.</span></div>\n'
+            '    <div class="badge" onclick="openIpModal()">\n'
+            '      <div class="dot" id="cDot"></div>\n'
+            '      <span id="cIp">192.168.0.154</span>\n'
+            '    </div>\n'
+            '  </div>\n'
+            '<button>🚨 Siren</button><button>🤒 Sick</button>\n'
+            '<script>\npollStatus();\n</script></body></html>'
+        )
+        once = uwi.transform_web_ui_html(sample)
+        twice = uwi.transform_web_ui_html(once)
+        self.assertEqual(once, twice)
+        self.assertIn('id="pwaInstallBtn"', once)
+        self.assertIn("navigator.serviceWorker.register", once)
+        self.assertNotIn("🚨", once)
+        self.assertNotIn("🤒", once)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            html_path = os.path.join(tmp_dir, "index.html")
+            hdr_path = os.path.join(tmp_dir, "web_ui.h")
+            with open(html_path, "w", encoding="utf-8") as f:
+                f.write(sample)
+
+            with redirect_stdout(io.StringIO()):
+                rc_dry = uwi.main(["--input", html_path, "--output-header", hdr_path, "--rebuild-header", "--dry-run"])
+            self.assertEqual(rc_dry, 0)
+            with open(html_path, "r", encoding="utf-8") as f:
+                self.assertEqual(f.read(), sample)
+            self.assertFalse(os.path.exists(hdr_path))
+
+            with redirect_stdout(io.StringIO()):
+                rc_apply = uwi.main(["--input", html_path, "--output-header", hdr_path, "--rebuild-header"])
+            self.assertEqual(rc_apply, 0)
+            with open(html_path, "r", encoding="utf-8") as f:
+                self.assertIn('id="pwaInstallBtn"', f.read())
+            self.assertTrue(os.path.isfile(hdr_path))
+
+    def test_talk_to_pet_query_and_cli_json_no_fallback(self):
+        import io
+        import json
+        from contextlib import redirect_stdout, redirect_stderr
+        from unittest.mock import patch
+        from tools import talk_to_pet
+
+        class _FakeResp:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def read(self):
+                return json.dumps(self._payload).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        with patch("urllib.request.urlopen", return_value=_FakeResp({"reply": "All nominal", "display_msg": "OK", "mood": "happy"})):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = talk_to_pet.main(["--json", "status", "check"])
+            self.assertEqual(rc, 0)
+            parsed = json.loads(buf.getvalue())
+            self.assertEqual(parsed["reply"], "All nominal")
+            self.assertEqual(parsed["mood"], "happy")
+
+        with patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                rc_fail = talk_to_pet.main(["--no-fallback", "--url", "http://127.0.0.1:9/ask", "hello"])
+            self.assertEqual(rc_fail, 1)
+            self.assertIn("Failed to reach Pet AI Cortex", err_buf.getvalue())
+
+    def test_run_tests_cli_list_and_filter(self):
+        import io
+        from contextlib import redirect_stdout
+        import run_tests
+
+        args = run_tests.build_parser().parse_args(["-k", "admin_server", "--list", "-q", "-f"])
+        self.assertEqual(args.name_patterns, ["admin_server"])
+        self.assertTrue(args.list)
+        self.assertTrue(args.quiet)
+        self.assertTrue(args.failfast)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = run_tests.main(["--list", "-k", "test_root_endpoint"])
+        self.assertEqual(rc, 0)
+        out = buf.getvalue()
+        self.assertIn("test_root_endpoint", out)
+        self.assertIn("Total discovered tests: 1", out)
+
 
 if __name__ == "__main__":
     unittest.main()

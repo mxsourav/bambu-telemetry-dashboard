@@ -3,7 +3,9 @@ Unit tests for STΔN studio cloud backend API (FastAPI service).
 """
 
 import unittest
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
+import backend.main as backend_main
 from backend.main import app
 
 
@@ -133,6 +135,61 @@ class BackendApiTestCase(unittest.TestCase):
         self.assertEqual(data.get("city"), "Delhi")
         self.assertIsInstance(data.get("temp"), (int, float))
         self.assertIn(data.get("weather"), ["CLEAR", "CLOUDY", "FOG", "RAIN", "SNOW", "STORM"])
+
+    def test_weather_endpoint_mocked_wmo_codes_and_offline_fallback(self):
+        for wcode, expected in [(0, "CLEAR"), (2, "CLOUDY"), (45, "FOG"), (61, "RAIN"), (71, "SNOW"), (95, "STORM")]:
+            mock_resp = MagicMock(status_code=200)
+            mock_resp.json.return_value = {"current_weather": {"temperature": 21.5, "weathercode": wcode}}
+            with patch.object(backend_main.requests, "get", return_value=mock_resp):
+                resp = self.client.get("/api/weather?city=Pune")
+                self.assertEqual(resp.status_code, 200)
+                data = resp.json()
+                self.assertEqual(data["weather"], expected)
+                self.assertEqual(data["source"], "open-meteo")
+                self.assertEqual(data["city"], "Pune")
+
+        with patch.object(backend_main.requests, "get", side_effect=RuntimeError("network down")):
+            resp = self.client.get("/api/weather?city=Mumbai")
+            self.assertEqual(resp.status_code, 200)
+            data = resp.json()
+            self.assertEqual(data["source"], "fallback")
+            self.assertEqual(data["status"], "offline")
+            self.assertEqual(data["city"], "Mumbai")
+
+    def test_ask_ai_mocked_success_and_upstream_status_preservation(self):
+        with patch.object(backend_main, "NVIDIA_API_KEY", "test-key"):
+            ok_resp = MagicMock(status_code=200)
+            ok_resp.json.return_value = {"choices": [{"message": {"content": "Printer idle."}}]}
+            with patch.object(backend_main.requests, "post", return_value=ok_resp):
+                resp = self.client.post("/api/ai/ask", json={"prompt": "Status?"})
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json()["reply"], "Printer idle.")
+
+            err_resp = MagicMock(status_code=429, text="Rate limited")
+            with patch.object(backend_main.requests, "post", return_value=err_resp):
+                resp = self.client.post("/api/ai/ask", json={"prompt": "Status?"})
+                self.assertEqual(resp.status_code, 429)
+                self.assertEqual(resp.json()["detail"], "Rate limited")
+
+    def test_music_classify_mocked_llm_and_unknown_genre_normalization(self):
+        with patch.object(backend_main, "NVIDIA_API_KEY", "test-key"):
+            llm_resp = MagicMock(status_code=200)
+            llm_resp.json.return_value = {
+                "choices": [{"message": {"content": '```json\n{"genre": "Lofi"}\n```'}}]
+            }
+            with patch.object(backend_main.requests, "post", return_value=llm_resp):
+                resp = self.client.post("/api/music/classify", json={"title": "Mystery Song", "artist": "Artist"})
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json(), {"genre": "Lofi", "vibe_style": 4, "source": "nim_llm"})
+
+            bad_genre_resp = MagicMock(status_code=200)
+            bad_genre_resp.json.return_value = {
+                "choices": [{"message": {"content": '{"genre": "Polka"}'}}]
+            }
+            with patch.object(backend_main.requests, "post", return_value=bad_genre_resp):
+                resp = self.client.post("/api/music/classify", json={"title": "Mystery Song", "artist": "Artist"})
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json(), {"genre": "Pop", "vibe_style": 0, "source": "nim_llm"})
 
 
 if __name__ == "__main__":

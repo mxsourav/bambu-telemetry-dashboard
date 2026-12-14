@@ -5,6 +5,7 @@ Generates official STΔN studio Delta icons in SVG and PNG resolutions (192px an
 """
 
 import os
+import sys
 import argparse
 from PIL import Image, ImageDraw
 
@@ -58,13 +59,17 @@ def generate_icons(output_dir=DEFAULT_WEB_DIR):
     return [p512_delta, p512_std, p192_delta, p192_std, svg_delta, svg_std]
 
 
-def main():
+def build_parser():
     parser = argparse.ArgumentParser(description="Generate STAN Delta icons in SVG and PNG formats")
     parser.add_argument("--output-dir", "-o", default=DEFAULT_WEB_DIR, help="Destination directory for icons")
-    args = parser.parse_args()
+    return parser
 
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
     generate_icons(args.output_dir)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
