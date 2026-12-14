@@ -2,6 +2,9 @@
 
 This guide walks through every step required to assemble, flash, configure, and operate the STΔN studio ESP32 3D Printer Monitor, Autonomous Desk Companion, and Web PWA platform.
 
+- **Web PWA Reference**: [web/README.md](../web/README.md)
+- **Cloud Backend Reference**: [backend/README.md](../backend/README.md)
+
 ---
 
 ## Table of Contents
@@ -65,7 +68,7 @@ ST7735 1.8" displays (128×160 or 160×128) are manufactured across various sili
 - **Green Tab / Green Tab 2 / 3**: Expects a 1 to 2 pixel GRAM coordinate offset.
 - **Red Tab**: Standard 0 or 1 pixel offset depending on revision.
 
-In STΔN studio, the display driver is configured directly using `LovyanGFX` inside `src/ui.cpp` (`class LGFX`) for direct DMA transfers without external header conflicts.
+In STΔN studio, the display driver is configured directly using `LovyanGFX` inside `src/ui.cpp` (`class LGFX`) for direct DMA transfers without external header conflicts. See [TFT_Display_Settings.txt](../TFT_Display_Settings.txt) in the repository root for additional ST7735 tab offset diagnostics.
 
 ---
 
@@ -319,6 +322,14 @@ python tools/render_doc_images.py --out-dir docs/images
 | `menu` | `settings` | Device settings list menu |
 | `ledlist` | `led` | Analog RGB LED preset and mode selector |
 | `about` | — | Device firmware and hardware info view |
+
+### Desk Pet Mood Overrides (`POST /api/pet/mood`)
+The firmware exposes 20 parametric mood states (`PET_MOOD_*`) plus utility commands via `POST /api/pet/mood`:
+- **Core & Sleep States**: `neutral` (`calm`, `idle`), `happy`, `wink`, `sleepy`, `yawn`, `sleeping`, `deep_sleep`
+- **Expressive & Alert States**: `surprised`, `excited`, `dancing`, `breakup` (forces ballad sway), `scared`, `thinking`
+- **Emotional & Thermal/Health States**: `angry`, `frustrated`, `sad`, `crying`, `sick`, `fever`, `cold`, `hot`, plus `treat` / `cure` (clears sickness)
+- **Buzzer Modes (`GET` / `POST /api/buzzer/mode`)**: `0` (Passive PWM), `1` (Active DC), `2` (Muted)
+- **SD / RAM Image Upload (`POST /api/fs/upload`)**: Uploading `/art.jpg` or `/custom.jpg` streams directly into ESP32 RAM even if no MicroSD card is inserted.
 
 ---
 

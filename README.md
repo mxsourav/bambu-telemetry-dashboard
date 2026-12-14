@@ -2,6 +2,7 @@
 
 [![Release](https://img.shields.io/badge/Release-Phase%202%20Stable-10b981.svg?style=flat-square)]()
 [![Tests](https://img.shields.io/badge/Tests-43%20Passed-brightgreen.svg?style=flat-square)]()
+[![Mood Engine](https://img.shields.io/badge/Desk%20Pet-20%20Mood%20States-ec4899.svg?style=flat-square)](#desk-pet-emotional-states-and-timing)
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP32%20Core%202.0.17-f58220.svg?style=flat-square&logo=platformio)](https://platformio.org/)
 [![Graphics Engine](https://img.shields.io/badge/LovyanGFX-100%20FPS%20DMA-007acc.svg?style=flat-square)]()
 [![Web Platform](https://img.shields.io/badge/PWA-visionOS%20Dark-6366f1.svg?style=flat-square)](https://web-tau-five-60.vercel.app/)
@@ -23,7 +24,7 @@ For the in-depth hardware, wiring, and driver troubleshooting manual, see [docs/
 |---|---|---|---|---|
 | **LovyanGFX Vector Pipeline** | 🟢 Production | ESP32 Core 1 | Hardware VSPI (40 MHz DMA) | Double-buffered 160×128 rendering (100 FPS Desk Pet, 30 FPS UI, 10 FPS static image) |
 | **Bambu Lab Telemetry Engine** | 🟢 Production | ESP32 Core 0 | MQTT over SSL/TLS (Port 8883) | Live nozzle/bed thermals, layer counts, print progress %, and fan status |
-| **Autonomous Desk Pet** | 🟢 Production | ESP32 Core 1 | Parametric Squircle & Bezier Easing | 11 parametric emotional states with dynamic Disney eyelid easing |
+| **Autonomous Desk Pet** | 🟢 Production | ESP32 Core 1 | Parametric Squircle & Bezier Easing | 20 parametric emotional states with dynamic Disney eyelid easing & particles |
 | **Beat & Genre Audio Engine** | 🟢 Production | Windows (WASAPI) | 44.1 kHz FFT & Autocorrelation | Real-time dance choreography & genre classification (Hip-Hop, EDM, Rock) |
 | **PC Hardware Monitor HUD** | 🟢 Production | Windows Host | HTTP REST (`/api/pc/stats`) | CPU, GPU, RAM utilization, and thermals pushed every second |
 | **AI Cognitive Cortex** | 🟢 Production | Host / Cloud | NVIDIA NIM & Dahl Global (`:8765`) | Zero-cold-start dual-provider inference, sentinels, ASCII display sanitizer & CLI |
@@ -49,7 +50,7 @@ Phase 2 transitions the system from a passive 3D printer monitor into an active,
 |---|---|---|
 | Primary Role | Dedicated Bambu Lab MQTT monitor | Dual-engine: Bambu telemetry plus autonomous companion |
 | Display Pipeline | Standard Adafruit GFX canvas at 15-20 FPS | LovyanGFX double-buffered vector pipeline at 100 FPS |
-| Desk Pet Engine | Not present | 11 parametric emotional states with Disney eyelid easing |
+| Desk Pet Engine | Not present | 20 parametric emotional states with Disney eyelid easing & mood particles |
 | Music Visualization | Not present | WASAPI loopback audio beat analyzer and beat-pattern genre classifier with 100 FPS dance engine |
 | AI Cognition | Not present | NVIDIA NIM Autonomous Cognitive Cortex with zero-cold-start inference and proactive sentinels |
 | PC Telemetry | Not present | Real-time CPU, GPU, RAM, and thermals HUD |
@@ -105,7 +106,7 @@ The desk companion runs at 100 FPS on FreeRTOS Core 1, rendering anti-aliased sq
 |                                                                         |
 |  Core 1 (Graphics and Real-Time Interaction):                           |
 |    - LovyanGFX 100 FPS Vector Rendering Pipeline                       |
-|    - Autonomous Pet State Machine (11 Moods, Eyelid Blinks, Sleep)      |
+|    - Autonomous Pet State Machine (20 Moods, Eyelid Blinks, Sleep)      |
 |    - Genre-Aware Vibe Engine (Hip-Hop, Drill, Rock, EDM, Lo-Fi)         |
 |    - Non-blocking PWM Tone Generator                                    |
 |    - Hardware Debounced Button Interrupt Handlers                       |
@@ -162,17 +163,20 @@ The autonomous pet operates on an internal state machine driven by sensory trigg
 
 | Mood State | Trigger Condition | Visual Appearance |
 |---|---|---|
-| Neutral | Default idle state | Wide open squircle eyes with specular highlights |
-| Happy | Print success / Good thermals | Inverted arc smiling eyes with bouncing cheeks |
-| Sad | Print failure / Low PC memory | Lowered gaze with bottom specular glints |
-| Crying | Critical error / Print cancel | Solid crystal anime blue body with tear flow |
-| Angry | High CPU/GPU temp (>85C) | Crimson body with diagonal aggressive brows |
-| Surprised | Sudden telemetry delta | Enlarged pupils with raised curved brows |
+| Neutral / Calm | Default idle state | Wide open squircle eyes with specular highlights |
+| Happy / Excited | Print success / Good thermals | Inverted arc smiling eyes with bouncing cheeks & pink blush |
+| Sad / Crying | Print failure / Low PC memory / Print cancel | Lowered gaze, frown, or crystal blue tint with falling tear drops |
+| Angry / Frustrated | High CPU/GPU temp (>85C) / Sustained anger | Crimson tint, diagonal aggressive brows, and shudder motion |
+| Surprised / Scared | Sudden telemetry delta / Shock alert | Enlarged or tiny wide pupils with raised brows or tremble |
+| Thinking | AI Cognitive Cortex query active | Up-left drifting gaze with slow thoughtful breathing |
+| Sick / Fever | Health state override (`pet_sick` 1 or 2) | Greenish or deep red tint, wavy mouth, and forehead sweat |
+| Cold / Hot | Ambient thermal extremes | Blue shivering jitter or orange panting with sweat drop |
+| Dancing | Active music playback (`pet_music_vibe`) | Genre-driven beat bounce with happy arcs (`breakup` forces ballad sway) |
 | Wink | Button click confirmation | Asymmetric single eye wink with smirk |
 | Sleepy | 5 minutes idle (300s) | Half-lidded drooping eyelids |
 | Yawning | 7 minutes idle (420s) | Elliptical mouth expansion with eye squint |
 | Sleeping | 8 minutes idle (480s) | Closed curved eye slots with slow breath cycle |
-| Deep Sleep | 12 minutes idle (720s) | Pulsing sZz indicator with minimal redraws |
+| Deep Sleep | 12 minutes idle (720s) | Pulsing Zzz indicator with minimal redraws |
 
 Wakeup triggers: Any physical button press, incoming music packet, print state transition, or REST API call resets the idle timer immediately to 0.
 
@@ -232,7 +236,7 @@ The ESP32 runs a multi-threaded HTTP server on port 80 with CORS and Private Net
 
 ### Pet, Display Views, and Notifications
 - `POST /api/pet/mood`: Force a mood or cure sickness.
-  - Body: `{"mood": "happy", "seconds": 10}` or `{"mood": "treat"}` (Moods: `neutral`, `happy`, `sad`, `crying`, `angry`, `surprised`, `wink`, `sleepy`, `yawn`, `sleeping`, `deep_sleep`)
+  - Body: `{"mood": "happy", "seconds": 10}` or `{"mood": "treat"}` (Moods: `neutral`/`calm`/`idle`, `happy`, `wink`, `sleepy`, `sleeping`, `deep_sleep`, `yawn`, `surprised`, `angry`, `frustrated`, `sad`, `crying`, `sick`, `fever`, `cold`, `hot`, `excited`, `dancing`, `breakup`, `scared`, `thinking`, plus `treat`/`cure`)
 - `GET /api/pet/mood`: Read live companion mood and sensory state.
   - Response: `{"mood": "neutral", "anger": 0, "music": false, "vibe": 1, "genre": "Auto", "vibe_style": 0, "sounds": 1, "night": false, "weather_c": 24.0, "sick": 0, "hour": "12:00"}`
 - `GET` / `POST /api/screen` & `GET` / `POST /api/mode`: Query or switch active TFT view (`pet`, `printer`, `pc_hud`, `weather`, `ai`, `spotify`, `lyrics`, `image`, `clock`, `timer`, `menu`, `ledlist`, `about`), optionally persisting `default_screen` (`{"screen": "pet", "save_default": true}`).
@@ -242,7 +246,8 @@ The ESP32 runs a multi-threaded HTTP server on port 80 with CORS and Private Net
 - `POST /api/spotify/now`: Push current playback metadata and beat vibe.
   - Body: `{"title": "Song Title", "artist": "Artist", "progress_ms": 42000, "duration_ms": 180000, "is_playing": true, "genre": "hip-hop", "bpm": 140, "vibe": 0.72}`
 - `POST /api/spotify/cover`: Upload 160×128 JPEG cover art (cached to `/art.jpg` on MicroSD when mounted).
-- `GET` / `POST /api/spotify/token`, `GET /api/spotify/login`, `GET` / `POST /api/spotify/callback`: Manage on-device Spotify OAuth pairing and persistent refresh tokens.
+- `GET /api/spotify/token`, `POST /api/spotify/token`, `GET /api/spotify/login`, `GET` / `POST /api/spotify/callback`: Manage on-device Spotify OAuth pairing and persistent refresh tokens.
+- `GET /api/spotify/testart?url=<image_url>`: Fetch and test on-device JPEG cover art decoding (`{"decoded": true|false}`).
 - `POST /api/pc/stats` & `GET /api/pc/stats`: Push or inspect PC hardware monitor statistics and weather/beat context.
   - Body: `{"cpu": 24, "ram": 58, "ram_used": 9.3, "ram_total": 16.0, "disk": 64, "gpu": 42, "gpu_temp": 52.0, "net_down": 120.4, "net_up": 18.2, "temp": 26.5, "weather": "Clear", "city": "Kolkata", "vibe": 0.65, "bpm": 124, "beat": true, "genre": "EDM"}`
 
@@ -252,14 +257,14 @@ The ESP32 runs a multi-threaded HTTP server on port 80 with CORS and Private Net
 - `POST /api/control/button`: Inject virtual D-Pad / button events (`{"btn": "menu", "action": "click"}` — `btn`: `up`, `down`, `left`, `right`, `ok`/`select`, `back`, `home`, `menu`; `action`: `click`, `double`, `long`).
 - `POST /api/display/image` & `POST /api/display/clear`: Push a custom JPEG/RGB565 image directly to RAM or clear back to telemetry.
 - `POST /api/led/set`: Control Analog RGB LED mode (`"auto"`, `"off"`, `"rainbow"`, `"music"`, `"music_sync"`, or numeric `0–9`: `0=auto`, `1=off`, `2=rainbow`, `3=red`, `4=green`, `5=blue`, `6=white`, `7=amber`, `8=custom`, `9=music`), custom RGB (`{"r": 0, "g": 255, "b": 180}`), and `brightness` (10–100%, capped at `LED_MAX_BRIGHTNESS=200` PWM duty).
-- `GET` / `POST /api/buzzer/mode` & `GET` / `POST /api/buzzer/test`: Configure buzzer mode or trigger test patterns (`1`, `2`/`complete`, `click`, `alarm`/`siren`).
+- `GET` / `POST /api/buzzer/mode` & `GET` / `POST /api/buzzer/test`: Configure buzzer mode (`0=Passive PWM`, `1=Active DC`, `2=Muted`) or trigger test patterns (`1`, `2`/`complete`, `click`, `alarm`/`siren`).
 
 ### System, Storage, and Settings
 - `GET /api/status`: Return WiFi RSSI, IP, free heap, uptime, Bambu print state, thermals, LED/buzzer state, SD usage, `app_mode`, `theme_light`, `clock_12h`, `led_inverted`, `custom_image`, and `printer_ip`.
 - `GET` / `POST /api/settings`: Read or update persisted device settings (`theme_light`, `clock_12h`, `buzzer_mode`, `brightness`, `led_override`, `led_inverted`, `siren_mode`, `pet_sounds`, `pet_music_vibe`, `pet_sick`, `pet_show_stats`, `pet_show_music`, `default_screen`; responses also include `current_screen` and `pc_hud_latched`).
 - `GET` / `POST /api/ai/config`: Read or store NVIDIA NIM / Dahl Global model and endpoint settings in NVS.
 - `GET /api/printer/ip` / `POST /api/printer/ip`: Query or override the discovered Bambu Lab printer LAN IP (`{"ip": "192.168.x.x"}`).
-- `GET /api/fs/list`, `GET /api/fs/download`, `POST /api/fs/upload`, `POST /api/fs/delete`: Browse and manage MicroSD FAT32 files over HTTP.
+- `GET /api/fs/list`, `GET /api/fs/download`, `POST /api/fs/upload`, `POST /api/fs/delete`: Browse and manage MicroSD FAT32 files over HTTP (`POST /api/fs/upload` also streams `/art.jpg` and `/custom.jpg` directly into RAM even when no SD card is mounted).
 - `POST /api/system/update` & `POST /api/system/reboot`: Multipart Web OTA flashing with live progress tracking (alongside `ArduinoOTA` on port `3232`) and remote reboot.
 
 ---
