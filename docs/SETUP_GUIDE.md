@@ -131,8 +131,8 @@ Double-click `STAN_AUTONOMOUS_START.bat` in the repository root (or `start_all_a
 To interact with the pet at any time:
 ```bash
 TALK_TO_STAN.bat
-# Or double-click tools\chat_with_stan.bat, or pass --url / --timeout options directly:
-python tools/talk_to_pet.py --url http://127.0.0.1:8765/api/ai/ask --timeout 12 "How is my print doing?"
+# Or double-click tools\chat_with_stan.bat, or pass --url / --timeout / --json / --no-fallback options directly:
+python tools/talk_to_pet.py --url http://127.0.0.1:8765/api/ai/ask --timeout 12 --json --no-fallback "How is my print doing?"
 ```
 To run the standalone WASAPI beat analyzer with an ASCII terminal HUD:
 ```bash
@@ -259,9 +259,17 @@ pip install -r requirements-dev.txt
 ```
 
 ### Running the Test Suite
-Run the full test suite and asset verification checks:
+Run the full test suite (51 unit tests) and asset verification checks:
 ```bash
 python run_tests.py
+```
+Filter, inspect, or fail fast during local iteration:
+```bash
+# List discovered tests without executing them
+python run_tests.py --list
+
+# Filter by substring/glob (-k / --filter), file pattern (-p / --pattern), or stop on first failure (-f / --failfast)
+python run_tests.py -k talk_to_pet -f -q
 ```
 Or run using standard Python `unittest` test discovery:
 ```bash
@@ -272,29 +280,36 @@ python -m unittest discover tests -v
 1. **Cloud Backend Endpoints (`tests/test_backend.py`)**:
    - `GET /`: Verifies root welcome response and service descriptor.
    - `GET /api/status`: Validates service availability, version string, and health metrics.
-   - `POST /api/music/classify`: Ensures heuristic genre classification maps acoustic features to valid companion dance styles (EDM, Hip-Hop/Drill, Rock/Metal, Lo-Fi, Ballad, and Pop).
-   - `POST /api/ai/ask`: Validates payload schema, prompt validation, and fallback mechanisms.
+   - `POST /api/music/classify`: Ensures heuristic and mocked LLM genre classification map acoustic features to valid companion dance styles (EDM, Hip-Hop/Drill, Rock/Metal, Lo-Fi, Ballad, and Pop) and normalize unknown LLM labels to `Pop`.
+   - `POST /api/ai/ask`: Validates payload schema, prompt validation, mocked completion responses, and upstream HTTP status preservation.
    - `GET /api/weather`: Validates default and custom coordinate weather responses with Open-Meteo fallback handling.
 
 2. **Developer Tools & Firmware Assets (`tests/test_tools.py`)**:
+   - `run_tests.py`: Verifies `--list` test discovery and `--filter` (`-k`) name matching.
    - `tools/admin_server.py`: Checks default and custom CLI arguments (`--port`, `--ip`, `--no-browser`), ESP32 IP probe fallback, `/api/device/ip` PNA headers, `/esp/*` 502 unreachable handling, and malformed `Content-Length` 400 guards.
    - `tools/audio_beat_analyzer.py`: Verifies audio sampling constants, CLI flags (`--ip`, `--no-standalone`, `--no-dashboard`), DSP frame energy/silence tracking, and tempo/genre estimation.
-   - `tools/build_web_ui_header.py`: Verifies that the embedded C header `src/web_ui.h` is synchronized with `web/index.html`.
-   - `tools/create_delta_icons.py`: Validates isolated RGB icon generation.
+   - `tools/build_web_ui_header.py`: Verifies `--check`, `--dry-run`, and `-i`/`-o` CLI execution, ensuring `src/web_ui.h` stays synchronized with `web/index.html`.
+   - `tools/create_delta_icons.py`: Validates isolated RGB icon generation and `--output-dir` (`-o`) CLI execution.
    - `tools/gen_pwa_header.py`: Verifies byte conversion, `--dry-run`, `--check` synchronization against `src/pwa_assets.h`, and header format for PWA icons.
    - `tools/pet_ai_cortex.py`: Verifies CLI flags (`--ip`, `--port`, `--ask`, `--no-prewarm`, `--check-config`), TFT display ASCII/emoji sanitization, JSON extraction, offline reflex and genre classification, and sanitized `--check-config` JSON output.
    - `tools/render_doc_images.py`: Tests documentation visual rendering into temporary output directories, repo-relative default `OUT_DIR`, and `--out-dir` / `--only` CLI flags.
    - `tools/setup_vercel_pna.py`: Verifies PNA URL pattern generation, CLI flags (`--ip`, `--dry-run`, `--skip-ping`), and registry-safe dry-run behavior.
    - `tools/spotify_auth.py`: Verifies OAuth CLI flags (`--ip`, `--redirect-uri`, `--code`, `--url-only`, `--timeout`), authorization URL construction, and redirect/raw code extraction.
    - `tools/spotify_desk_sync.py`: Verifies CLI flags (`--ip`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify`, `--check-config`), track metadata cleanup, genre/LED mapping, media line parsing, and 160x128 smart album art fitting.
-   - `tools/talk_to_pet.py`: Checks CLI argument parser defaults and custom endpoint/timeout flags.
+   - `tools/talk_to_pet.py`: Checks CLI argument parser defaults and custom `--url`, `--timeout`, `--json`, and `--no-fallback` endpoint error handling.
    - `tools/test_push_image.py`: Tests RGB565 big-endian buffer generation, ASCII multipart boundary validation, CLI flags (`--ip`, `--port`, `--color`, `--timeout`, `--dry-run`), and OTA display payload construction.
+   - `tools/update_web_ui.py`: Verifies idempotent PWA/SVG HTML transformations, `--dry-run` previews, and optional `--rebuild-header` synchronization of `src/web_ui.h`.
 
 ### Firmware Asset & Documentation Generators
 Before compiling firmware with `pio run`, verify or regenerate embedded web assets and doc visuals as needed:
 ```bash
-# Rebuild or check gzipped Web UI C header (src/web_ui.h)
+# Preview Web UI PWA/SVG updates without writing, or apply and rebuild src/web_ui.h
+python tools/update_web_ui.py --dry-run
+python tools/update_web_ui.py --rebuild-header
+
+# Rebuild, dry-run validate, or check gzipped Web UI C header (src/web_ui.h)
 python tools/build_web_ui_header.py --check
+python tools/build_web_ui_header.py --dry-run
 
 # Rebuild or check PWA icon C header (src/pwa_assets.h)
 python tools/gen_pwa_header.py --check
