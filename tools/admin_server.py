@@ -15,6 +15,7 @@ import json
 import time
 import socket
 import argparse
+import urllib.error
 import urllib.request
 import urllib.parse
 import webbrowser
@@ -42,7 +43,7 @@ def find_devices_from_arp():
     printer_ip = None
     try:
         import subprocess
-        out = subprocess.check_output("arp -a", shell=True).decode("latin1", errors="ignore")
+        out = subprocess.check_output(["arp", "-a"]).decode("latin1", errors="ignore")
         for line in out.splitlines():
             parts = line.strip().split()
             if len(parts) >= 2:
@@ -157,6 +158,15 @@ class AdminRequestHandler(SimpleHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(resp_data)))
                 self.end_headers()
                 self.wfile.write(resp_data)
+        except urllib.error.HTTPError as e:
+            resp_data = e.read()
+            self.send_response(e.code)
+            for k, v in e.headers.items():
+                if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
+                    self.send_header(k, v)
+            self.send_header("Content-Length", str(len(resp_data)))
+            self.end_headers()
+            self.wfile.write(resp_data)
         except Exception as e:
             label = "ESP32 POST failed" if method == "POST" else "ESP32 unreachable"
             self._write_json(502, {"error": f"{label} at {g_target_ip}: {e}"})
@@ -230,6 +240,10 @@ def run_server(args=None):
         parser = build_parser()
         args = parser.parse_args()
 
+    if not (1 <= args.port <= 65535):
+        print(f" Error: Port must be between 1 and 65535, got {args.port}.", file=sys.stderr)
+        return 2
+
     print("=" * 65)
     print(" STΔN studio. Local Admin Web Server & Reverse Proxy")
     print("=" * 65)
@@ -263,8 +277,8 @@ def run_server(args=None):
             continue
 
     if not server:
-        print(f" Error: Unable to bind to any port between {args.port} and {args.port + 10}.")
-        sys.exit(1)
+        print(f" Error: Unable to bind to any port between {args.port} and {args.port + 10}.", file=sys.stderr)
+        return 1
 
     url = f"http://localhost:{bound_port}/?ip={g_target_ip}"
     print(f" Admin Panel live at: {url}")
@@ -283,13 +297,14 @@ def run_server(args=None):
     except KeyboardInterrupt:
         print("\n Shutting down admin server.")
         server.server_close()
+    return 0
 
 
-def main():
+def main(argv=None):
     parser = build_parser()
-    args = parser.parse_args()
-    run_server(args)
+    args = parser.parse_args(argv)
+    return run_server(args)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

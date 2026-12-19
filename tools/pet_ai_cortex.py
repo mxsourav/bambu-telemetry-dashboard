@@ -690,6 +690,75 @@ class PetAICortex:
         cortex = self
 
         class CortexHandler(BaseHTTPRequestHandler):
+            def _write_json(self, status_code, payload):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(status_code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _read_content_length(self):
+                try:
+                    length = int(self.headers.get("Content-Length", 0))
+                except (TypeError, ValueError):
+                    self._write_json(400, {"error": "Invalid Content-Length header"})
+                    return None
+                if length < 0:
+                    self._write_json(400, {"error": "Negative Content-Length header"})
+                    return None
+                return length
+
+            def _read_json_body(self, default_empty=False):
+                length = self._read_content_length()
+                if length is None:
+                    return None
+                if length == 0 and default_empty:
+                    return {}
+                raw = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else ""
+                try:
+                    return json.loads(raw) if raw else {}
+                except json.JSONDecodeError:
+                    self._write_json(400, {"error": "Invalid JSON payload"})
+                    return None
+
+            def _proxy_esp(self, method="GET", body=None, timeout=3.0):
+                subpath = self.path[5:]
+                target_url = f"http://{cortex.esp_ip}/{subpath}"
+                req = urllib.request.Request(target_url, data=body, method=method)
+                req.add_header("User-Agent", "CortexProxy/1.0")
+                if method == "POST":
+                    for k, v in self.headers.items():
+                        if k.lower() in ["content-type", "accept", "user-agent"]:
+                            req.add_header(k, v)
+                try:
+                    with urllib.request.urlopen(req, timeout=timeout) as resp:
+                        resp_body = resp.read()
+                        self.send_response(resp.status)
+                        for k, v in resp.headers.items():
+                            if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
+                                self.send_header(k, v)
+                        self.send_header("Access-Control-Allow-Origin", "*")
+                        self.send_header("Access-Control-Allow-Private-Network", "true")
+                        self.send_header("Content-Length", str(len(resp_body)))
+                        self.end_headers()
+                        self.wfile.write(resp_body)
+                except urllib.error.HTTPError as he:
+                    resp_body = he.read()
+                    self.send_response(he.code)
+                    for k, v in he.headers.items():
+                        if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
+                            self.send_header(k, v)
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Access-Control-Allow-Private-Network", "true")
+                    self.send_header("Content-Length", str(len(resp_body)))
+                    self.end_headers()
+                    self.wfile.write(resp_body)
+                except Exception as pe:
+                    self._write_json(502, {"error": str(pe)})
+
             def do_OPTIONS(self):
                 self.send_response(204)
                 self.send_header("Access-Control-Allow-Origin", "*")
@@ -733,48 +802,19 @@ class PetAICortex:
                         return
                 elif self.path.startswith("/esp/"):
                     # Localhost reverse-proxy to ESP32
-                    subpath = self.path[5:]
-                    target_url = f"http://{cortex.esp_ip}/{subpath}"
-                    try:
-                        req = urllib.request.Request(target_url, headers={"User-Agent": "CortexProxy/1.0"})
-                        with urllib.request.urlopen(req, timeout=3.0) as resp:
-                            body = resp.read()
-                            self.send_response(resp.status)
-                            for k, v in resp.headers.items():
-                                if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
-                                    self.send_header(k, v)
-                            self.send_header("Access-Control-Allow-Origin", "*")
-                            self.send_header("Access-Control-Allow-Private-Network", "true")
-                            self.send_header("Content-Length", str(len(body)))
-                            self.end_headers()
-                            self.wfile.write(body)
-                            return
-                    except Exception as pe:
-                        self.send_response(502)
-                        self.end_headers()
-                        self.wfile.write(json.dumps({"error": str(pe)}).encode())
-                        return
+                    self._proxy_esp(method="GET", timeout=3.0)
+                    return
 
                 if self.path == "/api/ai/status" or self.path == "/api/device/ip":
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Access-Control-Allow-Origin", "*")
-                    self.send_header("Access-Control-Allow-Private-Network", "true")
-                    self.end_headers()
-                    out = {
+                    self._write_json(200, {
                         "status": "online",
                         "warm": cortex.is_warm,
                         "device_ip": cortex.esp_ip,
                         "idle_seconds": int(get_user_idle_seconds()),
                         "user_away": cortex.user_is_away
-                    }
-                    self.wfile.write(json.dumps(out).encode())
+                    })
                 elif self.path == "/api/ai/config":
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Access-Control-Allow-Origin", "*")
-                    self.end_headers()
-                    out = {
+                    self._write_json(200, {
                         "nvidia_api_key": cortex.cfg.get("nvidia_api_key", ""),
                         "nvidia_base_url": cortex.cfg.get("nvidia_base_url", "https://integrate.api.nvidia.com/v1"),
                         "nvidia_model": cortex.cfg.get("primary_reflex_model", "nvidia/nemotron-3.5-bolt-e4b"),
@@ -784,64 +824,37 @@ class PetAICortex:
                         "voice_enabled": cortex.cfg.get("voice_enabled", True),
                         "autonomous_thoughts": cortex.cfg.get("autonomous_stream_of_consciousness", True),
                         "idle_sleep_seconds": cortex.cfg.get("idle_sleep_seconds", 300)
-                    }
-                    self.wfile.write(json.dumps(out).encode())
+                    })
                 else:
                     self.send_response(404)
                     self.end_headers()
 
             def do_POST(self):
                 if self.path.startswith("/esp/"):
-                    subpath = self.path[5:]
-                    target_url = f"http://{cortex.esp_ip}/{subpath}"
-                    length = int(self.headers.get("Content-Length", 0))
-                    body = self.rfile.read(length) if length > 0 else b""
-                    try:
-                        req = urllib.request.Request(target_url, data=body, method="POST")
-                        for k, v in self.headers.items():
-                            if k.lower() in ["content-type", "accept", "user-agent"]:
-                                req.add_header(k, v)
-                        with urllib.request.urlopen(req, timeout=4.0) as resp:
-                            resp_body = resp.read()
-                            self.send_response(resp.status)
-                            for k, v in resp.headers.items():
-                                if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
-                                    self.send_header(k, v)
-                            self.send_header("Access-Control-Allow-Origin", "*")
-                            self.send_header("Access-Control-Allow-Private-Network", "true")
-                            self.send_header("Content-Length", str(len(resp_body)))
-                            self.end_headers()
-                            self.wfile.write(resp_body)
-                            return
-                    except Exception as pe:
-                        self.send_response(502)
-                        self.end_headers()
-                        self.wfile.write(json.dumps({"error": str(pe)}).encode())
+                    length = self._read_content_length()
+                    if length is None:
                         return
+                    body = self.rfile.read(length) if length > 0 else b""
+                    self._proxy_esp(method="POST", body=body, timeout=4.0)
+                    return
 
                 if self.path == "/api/ai/ask":
-                    length = int(self.headers.get("Content-Length", 0))
-                    body = self.rfile.read(length).decode("utf-8")
+                    req = self._read_json_body()
+                    if req is None:
+                        return
                     try:
-                        req = json.loads(body)
                         prompt = req.get("prompt", "")
                         ctx = req.get("context", None)
                         ai_out = cortex.generate_response(prompt, ctx, prefer_deep_cognition=True)
                         cortex.actuate(ai_out)
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/json")
-                        self.send_header("Access-Control-Allow-Origin", "*")
-                        self.end_headers()
-                        self.wfile.write(json.dumps(ai_out).encode())
+                        self._write_json(200, ai_out)
                     except Exception as e:
-                        self.send_response(500)
-                        self.end_headers()
-                        self.wfile.write(json.dumps({"error": str(e)}).encode())
+                        self._write_json(500, {"error": str(e)})
                 elif self.path == "/api/ai/config":
-                    length = int(self.headers.get("Content-Length", 0))
-                    body = self.rfile.read(length).decode("utf-8")
+                    data = self._read_json_body()
+                    if data is None:
+                        return
                     try:
-                        data = json.loads(body)
                         if "nvidia_api_key" in data:
                             cortex.cfg["nvidia_api_key"] = data["nvidia_api_key"]
                             cortex.nim_key = data["nvidia_api_key"]
@@ -887,31 +900,19 @@ class PetAICortex:
                             except Exception:
                                 pass
 
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/json")
-                        self.send_header("Access-Control-Allow-Origin", "*")
-                        self.end_headers()
-                        self.wfile.write(json.dumps({"status": "ok", "msg": "Config saved successfully"}).encode())
+                        self._write_json(200, {"status": "ok", "msg": "Config saved successfully"})
                     except Exception as e:
-                        self.send_response(500)
-                        self.end_headers()
-                        self.wfile.write(json.dumps({"error": str(e)}).encode())
+                        self._write_json(500, {"error": str(e)})
                 elif self.path == "/api/ai/test":
-                    length = int(self.headers.get("Content-Length", 0))
-                    body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+                    req = self._read_json_body(default_empty=True)
+                    if req is None:
+                        return
                     try:
-                        req = json.loads(body) if body else {}
                         provider = req.get("provider", "all")
                         res = cortex.test_connection(provider=provider, custom_keys=req)
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/json")
-                        self.send_header("Access-Control-Allow-Origin", "*")
-                        self.end_headers()
-                        self.wfile.write(json.dumps(res).encode())
+                        self._write_json(200, res)
                     except Exception as e:
-                        self.send_response(500)
-                        self.end_headers()
-                        self.wfile.write(json.dumps({"error": str(e)}).encode())
+                        self._write_json(500, {"error": str(e)})
                 else:
                     self.send_response(404)
                     self.end_headers()
@@ -922,6 +923,7 @@ class PetAICortex:
         server = ThreadingHTTPServer(("127.0.0.1", port), CortexHandler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         print(f"[AI CORTEX] Local HTTP API active at http://127.0.0.1:{port}/api/ai/ask")
+        return server
 
     def run(self, port=DEFAULT_HTTP_PORT):
         self.running = True
@@ -998,6 +1000,9 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if not (1 <= args.port <= 65535):
+        print(f"[ERROR] Port must be between 1 and 65535, got {args.port}.", file=sys.stderr)
+        return 2
     if args.check_config:
         cfg = load_config()
         summary = {

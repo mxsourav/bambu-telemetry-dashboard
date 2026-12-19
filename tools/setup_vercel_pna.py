@@ -4,6 +4,7 @@ Configures Chrome, Edge, and Brave in HKCU to allow Vercel HTTPS origins to acce
 """
 import argparse
 import json
+import sys
 import urllib.request
 
 try:
@@ -112,11 +113,17 @@ def print_summary(target_ip=DEFAULT_TARGET_IP):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    apply_browser_policies(target_ip=args.ip, dry_run=args.dry_run)
+    target_ip = (args.ip or "").strip()
+    if not target_ip:
+        print("[ERROR] Target IP address must be non-empty.", file=sys.stderr)
+        return 2
+
+    apply_browser_policies(target_ip=target_ip, dry_run=args.dry_run)
     if not args.skip_ping:
-        test_esp_connectivity(target_ip=args.ip)
-    print_summary(target_ip=args.ip)
+        test_esp_connectivity(target_ip=target_ip)
+    print_summary(target_ip=target_ip)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

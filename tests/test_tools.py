@@ -542,6 +542,191 @@ class ToolsTestCase(unittest.TestCase):
             srv.server_close()
             t.join(timeout=2.0)
 
+    def test_admin_server_proxy_preserves_http_error_and_port_validation(self):
+        import io
+        import json
+        import threading
+        import http.client
+        from contextlib import redirect_stderr
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import admin_server
+
+        class _UpstreamErrorHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps({"error": "bad mood param"}).encode("utf-8")
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        class _QuietAdminHandler(admin_server.AdminRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+        upstream = HTTPServer(("127.0.0.1", 0), _UpstreamErrorHandler)
+        up_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+        up_thread.start()
+
+        orig_ip = admin_server.g_target_ip
+        admin_server.g_target_ip = f"127.0.0.1:{upstream.server_address[1]}"
+        srv = admin_server.ThreadedHTTPServer(("127.0.0.1", 0), _QuietAdminHandler)
+        srv_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        srv_thread.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=3.0)
+            conn.request("GET", "/esp/api/pet/mood?bad=1")
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(resp.status, 400)
+            self.assertEqual(data, {"error": "bad mood param"})
+            conn.close()
+        finally:
+            admin_server.g_target_ip = orig_ip
+            srv.shutdown()
+            srv.server_close()
+            srv_thread.join(timeout=2.0)
+            upstream.shutdown()
+            upstream.server_close()
+            up_thread.join(timeout=2.0)
+
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            rc = admin_server.main(["--port", "70000", "--no-probe", "--no-browser", "--no-pna"])
+        self.assertEqual(rc, 2)
+        self.assertIn("Port must be between 1 and 65535", err_buf.getvalue())
+
+    def test_pet_ai_cortex_http_api_guards_and_port_validation(self):
+        import io
+        import json
+        import http.client
+        from contextlib import redirect_stderr, redirect_stdout
+        from unittest.mock import patch
+        from tools.pet_ai_cortex import PetAICortex, main as cortex_main
+
+        cortex = PetAICortex(esp_ip="127.0.0.1", prewarm=False)
+        with redirect_stdout(io.StringIO()):
+            srv = cortex.start_http_api(port=0)
+        try:
+            port = srv.server_address[1]
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3.0)
+
+            conn.request("GET", "/api/ai/status")
+            r_status = conn.getresponse()
+            status_body = json.loads(r_status.read().decode("utf-8"))
+            self.assertEqual(r_status.status, 200)
+            self.assertEqual(status_body["status"], "online")
+
+            conn.request("POST", "/api/ai/ask", body=b"{}", headers={"Content-Length": "nope"})
+            r_bad_len = conn.getresponse()
+            self.assertEqual(r_bad_len.status, 400)
+            self.assertIn("Invalid Content-Length", json.loads(r_bad_len.read().decode("utf-8"))["error"])
+
+            conn.request("POST", "/api/ai/ask", body=b"{not json", headers={"Content-Type": "application/json"})
+            r_bad_json = conn.getresponse()
+            self.assertEqual(r_bad_json.status, 400)
+            self.assertIn("Invalid JSON", json.loads(r_bad_json.read().decode("utf-8"))["error"])
+
+            with patch.object(cortex, "generate_response", return_value={"reply": "Nominal", "display_msg": "OK", "mood": "happy"}), \
+                 patch.object(cortex, "actuate"):
+                payload = json.dumps({"prompt": "Status?"}).encode("utf-8")
+                conn.request("POST", "/api/ai/ask", body=payload, headers={"Content-Type": "application/json"})
+                r_ok = conn.getresponse()
+                self.assertEqual(r_ok.status, 200)
+                self.assertEqual(json.loads(r_ok.read().decode("utf-8"))["reply"], "Nominal")
+
+            conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            rc = cortex_main(["--port", "0", "--check-config"])
+        self.assertEqual(rc, 2)
+        self.assertIn("Port must be between 1 and 65535", err_buf.getvalue())
+
+    def test_gen_pwa_header_dry_run_and_error_handling(self):
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+        import gen_pwa_header
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = gen_pwa_header.main(["--dry-run"])
+        self.assertEqual(rc, 0)
+        self.assertIn("[DRY-RUN] Verified", buf.getvalue())
+
+        err_missing = io.StringIO()
+        with redirect_stderr(err_missing):
+            rc_missing = gen_pwa_header.main(["--web-dir", os.path.join(REPO_ROOT, "does_not_exist")])
+        self.assertEqual(rc_missing, 1)
+        self.assertIn("Required PWA asset not found", err_missing.getvalue())
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for fname, content in [
+                ("manifest.json", "{bad json"),
+                ("sw.js", "self.addEventListener('fetch', () => {});"),
+                ("icon.svg", "<svg/>"),
+                ("icon-192.png", "png"),
+                ("icon-512.png", "png"),
+            ]:
+                with open(os.path.join(tmp_dir, fname), "w", encoding="utf-8") as f:
+                    f.write(content)
+            err_json = io.StringIO()
+            with redirect_stderr(err_json):
+                rc_json = gen_pwa_header.main(["--web-dir", tmp_dir, "--dry-run"])
+            self.assertEqual(rc_json, 2)
+            self.assertIn("Invalid JSON in manifest", err_json.getvalue())
+
+    def test_spotify_auth_timeout_validation_and_http_error(self):
+        import io
+        import urllib.error
+        from contextlib import redirect_stderr, redirect_stdout
+        from unittest.mock import patch
+        from tools import spotify_auth
+
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            rc = spotify_auth.main(["--timeout", "0", "--url-only"])
+        self.assertEqual(rc, 2)
+        self.assertIn("Timeout must be positive", err_buf.getvalue())
+
+        http_err = urllib.error.HTTPError(
+            "https://accounts.spotify.com/api/token",
+            400,
+            "Bad Request",
+            None,
+            io.BytesIO(b'{"error":"invalid_grant"}'),
+        )
+        out_buf = io.StringIO()
+        with patch("urllib.request.urlopen", side_effect=http_err):
+            with redirect_stdout(out_buf):
+                ok = spotify_auth.exchange_code("bad_code")
+        self.assertFalse(ok)
+        self.assertIn("HTTP 400", out_buf.getvalue())
+        self.assertIn("invalid_grant", out_buf.getvalue())
+
+    def test_setup_vercel_pna_cli_exit_codes(self):
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+        from tools import setup_vercel_pna
+
+        out_buf = io.StringIO()
+        with redirect_stdout(out_buf):
+            rc_ok = setup_vercel_pna.main(["--ip", "192.168.1.42", "--dry-run", "--skip-ping"])
+        self.assertEqual(rc_ok, 0)
+        self.assertIn("192.168.1.42", out_buf.getvalue())
+
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            rc_bad = setup_vercel_pna.main(["--ip", "   ", "--dry-run", "--skip-ping"])
+        self.assertEqual(rc_bad, 2)
+        self.assertIn("Target IP address must be non-empty", err_buf.getvalue())
+
     def test_render_doc_images_cli_and_repo_out_dir(self):
         import io
         from contextlib import redirect_stdout

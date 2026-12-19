@@ -4,9 +4,10 @@ tools/gen_pwa_header.py
 Packs web PWA manifest, service worker, and icon assets into src/pwa_assets.h.
 """
 
+import argparse
+import json
 import os
 import sys
-import argparse
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_WEB_DIR = os.path.join(REPO_ROOT, "web")
@@ -40,6 +41,10 @@ def generate_pwa_header(web_dir=DEFAULT_WEB_DIR, output_path=DEFAULT_OUTPUT, dry
 
     with open(manifest_path, "r", encoding="utf-8") as f:
         manifest = f.read()
+    try:
+        json.loads(manifest)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in manifest {manifest_path}: {exc}") from exc
 
     with open(sw_path, "r", encoding="utf-8") as f:
         sw = f.read()
@@ -82,7 +87,8 @@ def generate_pwa_header(web_dir=DEFAULT_WEB_DIR, output_path=DEFAULT_OUTPUT, dry
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(full_header)
 
-    print(f"Generated {output_path}: icon192={len(icon192)}B, icon512={len(icon512)}B")
+    action = "[DRY-RUN] Verified" if dry_run else "Generated"
+    print(f"{action} {output_path}: icon192={len(icon192)}B, icon512={len(icon512)}B")
     return True
 
 
@@ -97,12 +103,19 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    ok = generate_pwa_header(
-        web_dir=args.web_dir,
-        output_path=args.output,
-        dry_run=args.dry_run,
-        check_only=args.check,
-    )
+    try:
+        ok = generate_pwa_header(
+            web_dir=args.web_dir,
+            output_path=args.output,
+            dry_run=args.dry_run,
+            check_only=args.check,
+        )
+    except FileNotFoundError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 2
     if args.check and not ok:
         return 1
     return 0

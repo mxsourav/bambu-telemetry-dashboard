@@ -15,6 +15,7 @@ import argparse
 import base64
 import json
 import os
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -122,6 +123,9 @@ def exchange_code(
                 save_to_esp32(refresh_token, device_ip=device_ip, timeout=min(timeout, 5.0))
                 return True
             print("[ERROR] No refresh token returned:", tokens)
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace") if hasattr(e, "read") else ""
+        print(f"[ERROR] Token exchange HTTP {e.code}: {body or e}")
     except (urllib.error.URLError, json.JSONDecodeError, OSError) as e:
         print("[ERROR] Token exchange failed:", e)
     return False
@@ -155,6 +159,10 @@ def save_to_esp32(refresh_token, device_ip=DEFAULT_DEVICE_IP, timeout=5.0):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.timeout <= 0:
+        print(f"[ERROR] Timeout must be positive, got {args.timeout}.", file=sys.stderr)
+        return 2
+
     auth_url = build_auth_url(redirect_uri=args.redirect_uri)
 
     if args.url_only:
