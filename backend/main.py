@@ -6,7 +6,7 @@ import os
 import re
 import json
 import requests
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional
@@ -127,13 +127,21 @@ def classify_music_genre(req: ClassifyRequest):
 @app.post("/api/ai/ask")
 def ask_ai(req: AskRequest):
     """Direct cloud AI response for desk station queries."""
+    prompt = req.prompt.strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="Prompt must not be empty")
+
+    temperature = 0.2 if req.temperature is None else req.temperature
+    if not (0.0 <= temperature <= 2.0):
+        raise HTTPException(status_code=400, detail="Temperature must be between 0.0 and 2.0")
+
     if not NVIDIA_API_KEY:
         raise HTTPException(status_code=500, detail="NVIDIA_API_KEY not configured on Render")
 
     sys_p = req.system_prompt or "You are STAN, an intelligent, concise desk companion. Keep answers under 30 words."
     messages = [
         {"role": "system", "content": sys_p},
-        {"role": "user", "content": req.prompt}
+        {"role": "user", "content": prompt}
     ]
     try:
         url = f"{NVIDIA_BASE_URL}/chat/completions"
@@ -142,12 +150,15 @@ def ask_ai(req: AskRequest):
             "model": PRIMARY_MODEL,
             "messages": messages,
             "max_tokens": 100,
-            "temperature": req.temperature or 0.2
+            "temperature": temperature
         }
         res = requests.post(url, headers=headers, json=payload, timeout=6.0)
         if res.status_code == 200:
             data = res.json()
-            return {"reply": data["choices"][0]["message"]["content"]}
+            try:
+                return {"reply": data["choices"][0]["message"]["content"]}
+            except (KeyError, IndexError, TypeError) as exc:
+                raise HTTPException(status_code=502, detail=f"Invalid upstream AI response format: {exc}")
         raise HTTPException(status_code=res.status_code, detail=res.text)
     except HTTPException:
         raise
@@ -155,8 +166,15 @@ def ask_ai(req: AskRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/weather")
-def get_weather(lat: Optional[float] = None, lon: Optional[float] = None, city: Optional[str] = None):
+def get_weather(
+    lat: Optional[float] = Query(default=None, ge=-90.0, le=90.0),
+    lon: Optional[float] = Query(default=None, ge=-180.0, le=180.0),
+    city: Optional[str] = None,
+):
     """Provides weather vitals from Open-Meteo with fallback support."""
+    if (lat is None) != (lon is None):
+        raise HTTPException(status_code=400, detail="Both lat and lon must be provided together")
+
     target_lat = lat if lat is not None else 28.6139
     target_lon = lon if lon is not None else 77.2090
     target_city = city or "Delhi"

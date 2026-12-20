@@ -43,7 +43,10 @@ def find_devices_from_arp():
     printer_ip = None
     try:
         import subprocess
-        out = subprocess.check_output(["arp", "-a"]).decode("latin1", errors="ignore")
+        creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        out = subprocess.check_output(
+            ["arp", "-a"], timeout=2, creationflags=creationflags
+        ).decode("latin1", errors="ignore")
         for line in out.splitlines():
             parts = line.strip().split()
             if len(parts) >= 2:
@@ -233,6 +236,16 @@ def build_parser():
     return parser
 
 
+def _normalize_target_ip(raw_ip):
+    """Strip scheme and trailing slashes from an explicit ESP32 host/IP string."""
+    cleaned = raw_ip.strip()
+    for prefix in ("http://", "https://"):
+        if cleaned.lower().startswith(prefix):
+            cleaned = cleaned[len(prefix):]
+            break
+    return cleaned.rstrip("/")
+
+
 def run_server(args=None):
     global g_target_ip
 
@@ -244,11 +257,18 @@ def run_server(args=None):
         print(f" Error: Port must be between 1 and 65535, got {args.port}.", file=sys.stderr)
         return 2
 
+    if args.ip is not None:
+        normalized_ip = _normalize_target_ip(args.ip)
+        if not normalized_ip:
+            print(" Error: Target --ip must be non-empty.", file=sys.stderr)
+            return 2
+        args.ip = normalized_ip
+
     print("=" * 65)
     print(" STΔN studio. Local Admin Web Server & Reverse Proxy")
     print("=" * 65)
 
-    if args.ip:
+    if args.ip is not None:
         g_target_ip = args.ip
         print(f" Target Device (explicit): http://{g_target_ip}/")
     elif args.no_probe:

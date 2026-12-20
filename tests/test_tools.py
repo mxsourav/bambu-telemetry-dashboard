@@ -908,6 +908,67 @@ class ToolsTestCase(unittest.TestCase):
         self.assertIn("test_root_endpoint", out)
         self.assertIn("Total discovered tests: 1", out)
 
+    def test_audio_beat_analyzer_cli_check_config_and_validation(self):
+        import io
+        import json
+        from contextlib import redirect_stdout, redirect_stderr
+        from unittest.mock import patch
+        from tools import audio_beat_analyzer
+
+        with patch.object(audio_beat_analyzer.BeatPatternAnalyzer, "discover_esp_ip") as discover_mock:
+            analyzer = audio_beat_analyzer.BeatPatternAnalyzer(esp_ip=None, standalone=False)
+            discover_mock.assert_not_called()
+            self.assertIsNone(analyzer.esp_ip)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = audio_beat_analyzer.main(["--check-config", "--ip", "http://192.168.137.35/", "--no-standalone"])
+        self.assertEqual(rc, 0)
+        summary = json.loads(buf.getvalue())
+        self.assertEqual(summary["esp_ip"], "192.168.137.35")
+        self.assertFalse(summary["standalone"])
+        self.assertEqual(summary["sample_rate"], audio_beat_analyzer.SAMPLE_RATE)
+
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            rc_err = audio_beat_analyzer.main(["--ip", "   ", "--check-config"])
+        self.assertEqual(rc_err, 2)
+        self.assertIn("Target IP address must be non-empty", err_buf.getvalue())
+
+    def test_cli_ip_and_url_validation_across_tools(self):
+        import io
+        from contextlib import redirect_stderr
+        import admin_server
+        from tools import spotify_desk_sync, talk_to_pet
+
+        err_sync = io.StringIO()
+        with redirect_stderr(err_sync):
+            rc_sync = spotify_desk_sync.main(["--ip", "   ", "--check-config"])
+        self.assertEqual(rc_sync, 2)
+        self.assertIn("Target --ip must be non-empty", err_sync.getvalue())
+
+        neg_parsed = spotify_desk_sync.parse_media_line("NONE::PLAY::Artist::::Song::::-50::-10")
+        self.assertEqual(neg_parsed["pos_ms"], 0)
+        self.assertEqual(neg_parsed["dur_ms"], 0)
+
+        err_admin = io.StringIO()
+        with redirect_stderr(err_admin):
+            rc_admin = admin_server.main(["--ip", "   ", "--no-browser", "--no-pna"])
+        self.assertEqual(rc_admin, 2)
+        self.assertIn("Target --ip must be non-empty", err_admin.getvalue())
+
+        err_talk_timeout = io.StringIO()
+        with redirect_stderr(err_talk_timeout):
+            rc_talk1 = talk_to_pet.main(["--timeout", "0", "hello"])
+        self.assertEqual(rc_talk1, 2)
+        self.assertIn("Timeout must be positive", err_talk_timeout.getvalue())
+
+        err_talk_url = io.StringIO()
+        with redirect_stderr(err_talk_url):
+            rc_talk2 = talk_to_pet.main(["--url", "ftp://localhost/ask", "hello"])
+        self.assertEqual(rc_talk2, 2)
+        self.assertIn("URL must start with http:// or https://", err_talk_url.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -171,6 +171,24 @@ class BackendApiTestCase(unittest.TestCase):
                 self.assertEqual(resp.status_code, 429)
                 self.assertEqual(resp.json()["detail"], "Rate limited")
 
+            with patch.object(backend_main.requests, "post", return_value=ok_resp) as post_mock:
+                resp = self.client.post("/api/ai/ask", json={"prompt": "Deterministic?", "temperature": 0.0})
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(post_mock.call_args.kwargs["json"]["temperature"], 0.0)
+
+            bad_empty = self.client.post("/api/ai/ask", json={"prompt": "   "})
+            self.assertEqual(bad_empty.status_code, 400)
+
+            bad_temp = self.client.post("/api/ai/ask", json={"prompt": "Hi", "temperature": 3.5})
+            self.assertEqual(bad_temp.status_code, 400)
+
+    def test_weather_endpoint_coord_validation(self):
+        partial_resp = self.client.get("/api/weather?lat=28.6139")
+        self.assertEqual(partial_resp.status_code, 400)
+
+        out_of_range = self.client.get("/api/weather?lat=95.0&lon=77.2090")
+        self.assertEqual(out_of_range.status_code, 422)
+
     def test_music_classify_mocked_llm_and_unknown_genre_normalization(self):
         with patch.object(backend_main, "NVIDIA_API_KEY", "test-key"):
             llm_resp = MagicMock(status_code=200)

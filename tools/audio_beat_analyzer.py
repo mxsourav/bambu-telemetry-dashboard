@@ -97,15 +97,18 @@ class BeatPatternAnalyzer:
         self.bin_high_mid = (int(800 / freq_per_bin), int(3500 / freq_per_bin))    # 800-3500 Hz
         self.bin_highs = (int(3500 / freq_per_bin), int(12000 / freq_per_bin))     # 3500-12000 Hz
 
-        # Auto-discover ESP32 if not provided
-        if not self.esp_ip:
+        # Auto-discover ESP32 only in standalone mode when no IP was provided
+        if self.standalone and not self.esp_ip:
             self.esp_ip = self.discover_esp_ip()
 
     def discover_esp_ip(self):
         """Find the ESP32 IP via ARP cache and quick probing."""
         candidates = ["192.168.137.35", "192.168.0.154", "192.168.137.171"]
         try:
-            arp = subprocess.check_output("arp -a", shell=True).decode("utf-8", errors="ignore")
+            creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            arp = subprocess.check_output(
+                ["arp", "-a"], timeout=2, creationflags=creationflags
+            ).decode("utf-8", errors="ignore")
             for line in arp.split("\n"):
                 if "b0-cb-d8-0a-a9-54" in line.lower() or "dynamic" in line.lower():
                     parts = line.split()
@@ -142,6 +145,7 @@ class BeatPatternAnalyzer:
     def process_frame(self, mono_samples):
         """Process a block of audio samples and update feature buffers."""
         now = time.time()
+        mono_samples = np.asarray(mono_samples, dtype=np.float32)
         n = len(mono_samples)
         if n == 0:
             return
@@ -349,7 +353,8 @@ class BeatPatternAnalyzer:
             req = urllib.request.Request(
                 f"http://{self.esp_ip}/api/pc/stats",
                 data=stats_payload,
-                headers={"Content-Type": "application/json", "User-Agent": "BeatAnalyzer"}
+                headers={"Content-Type": "application/json", "User-Agent": "BeatAnalyzer"},
+                method="POST",
             )
             with urllib.request.urlopen(req, timeout=1.0) as resp:
                 pass
@@ -457,15 +462,53 @@ def build_parser():
         action="store_true",
         help="Disable live ASCII terminal dashboard rendering.",
     )
+    parser.add_argument(
+        "--check-config",
+        action="store_true",
+        help="Print resolved analyzer configuration as JSON and exit.",
+    )
     return parser
+
+
+def _normalize_target_ip(raw_ip):
+    """Strip scheme and trailing slashes from a target host/IP string."""
+    cleaned = raw_ip.strip()
+    for prefix in ("http://", "https://"):
+        if cleaned.lower().startswith(prefix):
+            cleaned = cleaned[len(prefix):]
+            break
+    return cleaned.rstrip("/")
 
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    explicit_ip = args.ip_flag if args.ip_flag is not None else args.target_ip
+    if explicit_ip is not None:
+        target_ip = _normalize_target_ip(explicit_ip)
+        if not target_ip:
+            print("[ERROR] Target IP address must be non-empty.", file=sys.stderr)
+            return 2
+    else:
+        env_ip = os.environ.get("ESP32_IP", "").strip()
+        target_ip = _normalize_target_ip(env_ip) if env_ip else None
+
+    if args.check_config:
+        summary = {
+            "esp_ip": target_ip,
+            "standalone": not args.no_standalone,
+            "dashboard": not args.no_dashboard,
+            "sample_rate": SAMPLE_RATE,
+            "block_size": BLOCK_SIZE,
+            "hop_size": HOP_SIZE,
+            "history_seconds": HISTORY_SECONDS,
+            "soundcard_available": sc is not None,
+        }
+        print(json.dumps(summary, indent=2))
+        return 0
+
     if sc is None:
-        print("[ERROR] 'soundcard' package not installed. Run: pip install soundcard")
+        print("[ERROR] 'soundcard' package not installed. Run: pip install soundcard", file=sys.stderr)
         return 1
-    target_ip = args.ip_flag or args.target_ip
     analyzer = BeatPatternAnalyzer(esp_ip=target_ip, standalone=not args.no_standalone)
     analyzer.run(print_dashboard=not args.no_dashboard)
     return 0

@@ -77,6 +77,14 @@ def query_cortex(prompt, api_url=DEFAULT_API_URL, timeout=DEFAULT_TIMEOUT, allow
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.timeout <= 0:
+        print(f"[ERROR] Timeout must be positive, got {args.timeout}.", file=sys.stderr)
+        return 2
+    api_url = args.url.strip()
+    if not (api_url.startswith("http://") or api_url.startswith("https://")):
+        print(f"[ERROR] URL must start with http:// or https://, got {args.url!r}.", file=sys.stderr)
+        return 2
+    args.url = api_url
     allow_fallback = not args.no_fallback
     if args.prompt:
         query = " ".join(args.prompt)

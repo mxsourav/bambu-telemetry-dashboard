@@ -69,7 +69,10 @@ def find_device_ip(candidates=None):
     # Check ARP table for ESP32 MAC address only when using default discovery
     if candidates is None:
         try:
-            out = subprocess.check_output("arp -a", shell=True).decode(errors="ignore")
+            creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            out = subprocess.check_output(
+                ["arp", "-a"], timeout=2, creationflags=creationflags
+            ).decode(errors="ignore")
             for line in out.splitlines():
                 if "b0-cb-d8-0a-a9-54" in line.lower():
                     parts = line.split()
@@ -794,11 +797,11 @@ def parse_media_line(line):
     raw_artist = prefix_parts[2].strip() if len(prefix_parts) >= 3 else prefix_parts[-1].strip()
     raw_title = parts[1].strip()
     try:
-        pos_ms = int(float(parts[2])) if len(parts) >= 3 else 0
+        pos_ms = max(0, int(float(parts[2]))) if len(parts) >= 3 else 0
     except Exception:
         pos_ms = 0
     try:
-        dur_ms = int(float(parts[3])) if len(parts) >= 4 else 0
+        dur_ms = max(0, int(float(parts[3]))) if len(parts) >= 4 else 0
     except Exception:
         dur_ms = 0
     return {
@@ -850,13 +853,27 @@ def build_parser():
     return parser
 
 
+def _normalize_device_ip(raw_ip):
+    """Strip scheme and trailing slashes from an ESP32 host/IP string."""
+    cleaned = raw_ip.strip()
+    for prefix in ("http://", "https://"):
+        if cleaned.lower().startswith(prefix):
+            cleaned = cleaned[len(prefix):]
+            break
+    return cleaned.rstrip("/")
+
+
 def main(argv=None):
     global DEVICE_IP, g_music_energy, g_music_genre, g_audio_analyzer, g_ai_cortex
 
     args = build_parser().parse_args(argv)
 
-    if args.ip:
-        DEVICE_IP = args.ip
+    if args.ip is not None:
+        normalized_ip = _normalize_device_ip(args.ip)
+        if not normalized_ip:
+            print("[ERROR] Target --ip must be non-empty.", file=sys.stderr)
+            return 2
+        DEVICE_IP = normalized_ip
     elif not (os.environ.get("DEVICE_IP") or os.environ.get("ESP32_IP")):
         if not args.check_config and not args.classify:
             find_device_ip()
