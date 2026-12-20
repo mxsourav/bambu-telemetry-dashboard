@@ -1,7 +1,7 @@
 # STΔN studio. - ESP32 3D Printer Monitor and Autonomous Desk Companion
 
 [![Release](https://img.shields.io/badge/Release-Phase%202%20Stable-10b981.svg?style=flat-square)]()
-[![Tests](https://img.shields.io/badge/Tests-51%20Passed-brightgreen.svg?style=flat-square)]()
+[![Tests](https://img.shields.io/badge/Tests-56%20Passed-brightgreen.svg?style=flat-square)]()
 [![Mood Engine](https://img.shields.io/badge/Desk%20Pet-20%20Mood%20States-ec4899.svg?style=flat-square)](#desk-pet-emotional-states-and-timing)
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP32%20Core%202.0.17-f58220.svg?style=flat-square&logo=platformio)](https://platformio.org/)
 [![Graphics Engine](https://img.shields.io/badge/LovyanGFX-100%20FPS%20DMA-007acc.svg?style=flat-square)]()
@@ -37,7 +37,7 @@ For the in-depth hardware, wiring, and driver troubleshooting manual, see [docs/
 | **Music Sync RGB LED Mode** | 🟢 Production | ESP32 Core 1 | Analog RGB Strip (GPIO 27/22/21) | Transient beat flash engine with white strobe accent and Core 1 flash guard |
 | **Dynamic Printer IP Discovery** | 🟢 Production | ESP32 Core 0 | Subnet Port-8883 Scan & `/api/printer/ip` | Auto-discovers dynamic Bambu Lab LAN IP and avoids needless TLS handshakes |
 | **Render Cloud Backend** | 🟢 Deployed | Render Cloud | Python 3.11 / FastAPI | 24/7 cloud fallback for AI inference and Spotify token refresh |
-| **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 51 unit tests covering backend APIs, audio rules, asset pipelines, runner filters & CLI tools |
+| **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 56 unit tests covering backend APIs, audio rules, asset pipelines, HTTP proxy/JSON guards, runner filters & CLI tools |
 | **Private Network Access (PNA)** | 🟢 Production | Chrome / Edge | Chromium Security Flags / Script | Seamless cross-origin bypass for public Vercel PWA to private ESP32 IP |
 
 ---
@@ -224,8 +224,8 @@ The cortex runs three background sentinels that autonomously actuate the physica
 Users can interact with the companion directly or manage the cognitive daemon via CLI:
 - Quick Query: `python tools/talk_to_pet.py "How is my print doing?"` (supports `--url`, `--timeout`, `--json`, and `--no-fallback`) or double-click `tools/chat_with_stan.bat`.
 - One-Shot Cortex Query: `python tools/pet_ai_cortex.py --ask How is my print doing?`
-- Cortex Daemon & CLI Flags: `python tools/pet_ai_cortex.py` supports `--ip <esp32_ip>`, `--port` / `-p <port>` (default `8765`), `--no-prewarm`, and `--check-config` (prints a sanitized JSON configuration summary without exposing API keys).
-- Local Cortex HTTP API (`http://127.0.0.1:8765`): Exposes `GET /api/ai/status`, `GET`/`POST /api/ai/config`, `POST /api/ai/ask`, `POST /api/ai/test`, and `/esp/*` pass-through proxying.
+- Cortex Daemon & CLI Flags: `python tools/pet_ai_cortex.py` supports `--ip <esp32_ip>`, `--port` / `-p <port>` (default `8765`, validated `1–65535`), `--no-prewarm`, and `--check-config` (prints a sanitized JSON configuration summary without exposing API keys).
+- Local Cortex HTTP API (`http://127.0.0.1:8765`): Exposes `GET /api/ai/status`, `GET`/`POST /api/ai/config`, `POST /api/ai/ask`, `POST /api/ai/test`, and `/esp/*` pass-through proxying with JSON/`Content-Length` validation and upstream HTTP status preservation.
 - Physical Actuation: The AI morphs the companion face (`/api/pet/mood`), displays an ASCII-sanitized cyan banner on the 160x128 screen (`/api/notify`), and optionally speaks aloud via native Windows speech synthesis.
 
 ---
@@ -314,9 +314,9 @@ For a seamless, zero-config local dashboard experience without private network b
 ```bash
 START_ADMIN_PANEL.bat
 ```
-This launches `tools/admin_server.py` (supporting `--port`, `--host`, `--ip`, `--candidates`, `--no-probe`, `--no-browser`, and `--no-pna`), which:
+This launches `tools/admin_server.py` (supporting `--port` `1–65535`, `--host`, `--ip`, `--candidates`, `--no-probe`, `--no-browser`, and `--no-pna`), which:
 - Automatically probes and identifies the ESP32 IP on your subnet.
-- Hosts the web dashboard at `http://localhost:3000/`.
+- Hosts the web dashboard at `http://localhost:3000/` and proxies `/esp/*` while preserving upstream HTTP status codes.
 - Injects Private Network Access (PNA) and CORS headers so the browser can freely communicate with the ESP32.
 
 ### 4. Cloud Web PWA & Vercel Deployment
@@ -355,7 +355,7 @@ python run_tests.py
 python run_tests.py --list
 python run_tests.py --filter talk_to_pet --failfast
 ```
-This runs 51 unit tests and validates that embedded headers (`src/web_ui.h` and `src/pwa_assets.h`) remain synchronized with source assets (`web/`).
+This runs 56 unit tests (14 backend API tests and 42 developer tool tests) and validates that embedded headers (`src/web_ui.h` and `src/pwa_assets.h`) remain synchronized with source assets (`web/`).
 
 ---
 
