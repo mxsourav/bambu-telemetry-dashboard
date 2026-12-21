@@ -42,9 +42,11 @@ def generate_pwa_header(web_dir=DEFAULT_WEB_DIR, output_path=DEFAULT_OUTPUT, dry
     with open(manifest_path, "r", encoding="utf-8") as f:
         manifest = f.read()
     try:
-        json.loads(manifest)
+        parsed_manifest = json.loads(manifest)
     except json.JSONDecodeError as exc:
         raise ValueError(f"Invalid JSON in manifest {manifest_path}: {exc}") from exc
+    if not isinstance(parsed_manifest, dict):
+        raise ValueError(f"Manifest {manifest_path} must be a JSON object")
 
     with open(sw_path, "r", encoding="utf-8") as f:
         sw = f.read()

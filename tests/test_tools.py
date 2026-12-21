@@ -969,6 +969,48 @@ class ToolsTestCase(unittest.TestCase):
         self.assertEqual(rc_talk2, 2)
         self.assertIn("URL must start with http:// or https://", err_talk_url.getvalue())
 
+    def test_push_image_pna_and_manifest_object_validation(self):
+        import io
+        import shutil
+        import tempfile
+        from contextlib import redirect_stdout, redirect_stderr
+        from tools import gen_pwa_header, setup_vercel_pna, test_push_image
+
+        out_push = io.StringIO()
+        with redirect_stdout(out_push):
+            rc_push = test_push_image.main(["--ip", "http://192.168.137.42/", "--color", "red", "--dry-run"])
+        self.assertEqual(rc_push, 0)
+        self.assertIn("http://192.168.137.42:80/api/display/image", out_push.getvalue())
+
+        for bad_args in (
+            ["--ip", "https:///", "--dry-run"],
+            ["--ip", "192.168.137.42", "--timeout", "nan", "--dry-run"],
+            ["--ip", "192.168.137.42", "--timeout", "inf", "--dry-run"],
+        ):
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                self.assertEqual(test_push_image.main(bad_args), 2)
+
+        patterns = setup_vercel_pna.build_patterns("https://192.168.1.42/")
+        self.assertIn("http://192.168.1.42", patterns)
+        self.assertNotIn("http://https://192.168.1.42/", patterns)
+        err_pna = io.StringIO()
+        with redirect_stderr(err_pna):
+            self.assertEqual(setup_vercel_pna.main(["--ip", "http:///", "--dry-run", "--skip-ping"]), 2)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            shutil.copy(os.path.join(gen_pwa_header.DEFAULT_WEB_DIR, "sw.js"), tmpdir)
+            shutil.copy(os.path.join(gen_pwa_header.DEFAULT_WEB_DIR, "icon.svg"), tmpdir)
+            shutil.copy(os.path.join(gen_pwa_header.DEFAULT_WEB_DIR, "icon-192.png"), tmpdir)
+            shutil.copy(os.path.join(gen_pwa_header.DEFAULT_WEB_DIR, "icon-512.png"), tmpdir)
+            with open(os.path.join(tmpdir, "manifest.json"), "w", encoding="utf-8") as mf:
+                mf.write("[]")
+            err_manifest = io.StringIO()
+            with redirect_stderr(err_manifest):
+                rc_manifest = gen_pwa_header.main(["--web-dir", tmpdir, "--dry-run"])
+            self.assertEqual(rc_manifest, 2)
+            self.assertIn("must be a JSON object", err_manifest.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

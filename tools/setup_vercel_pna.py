@@ -21,14 +21,27 @@ POLICIES = [
 ]
 
 
+def _normalize_target_ip(raw_ip):
+    """Strip URL scheme and trailing slashes from an ESP32 host/IP string."""
+    cleaned = (raw_ip or "").strip()
+    for prefix in ("http://", "https://"):
+        if cleaned.lower().startswith(prefix):
+            cleaned = cleaned[len(prefix):]
+            break
+    return cleaned.rstrip("/")
+
+
 def build_patterns(target_ip=DEFAULT_TARGET_IP):
+    normalized_ip = _normalize_target_ip(target_ip)
+    if not normalized_ip:
+        raise ValueError("Target IP address must be non-empty.")
     patterns = [
         "[*.]vercel.app",
         "https://*.vercel.app",
         "https://web-tau-five-60.vercel.app",
         "http://192.168.137.*",
-        f"http://{target_ip}",
-        f"http://{target_ip}:80",
+        f"http://{normalized_ip}",
+        f"http://{normalized_ip}:80",
     ]
     for fallback in ("http://192.168.137.35", "http://192.168.137.35:80"):
         if fallback not in patterns:
@@ -113,7 +126,7 @@ def print_summary(target_ip=DEFAULT_TARGET_IP):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    target_ip = (args.ip or "").strip()
+    target_ip = _normalize_target_ip(args.ip)
     if not target_ip:
         print("[ERROR] Target IP address must be non-empty.", file=sys.stderr)
         return 2
