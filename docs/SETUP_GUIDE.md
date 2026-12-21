@@ -226,8 +226,8 @@ A 24/7 cloud API gateway is provided in `backend/` to provide AI intelligence an
    - `GET /`: Service availability and endpoint list.
    - `GET /api/status`: Render health check, `ai_ready` flag, and active `primary_model`.
    - `POST /api/music/classify`: Rule-based + NIM genre classifier returning `genre`, `vibe_style`, and `source`.
-   - `POST /api/ai/ask`: Cloud LLM completion endpoint (`prompt`, optional `system_prompt`, `temperature`).
-   - `GET /api/weather`: Open-Meteo current weather lookup (`lat`, `lon`, `city`) with offline fallback.
+   - `POST /api/ai/ask`: Cloud LLM completion endpoint (`prompt`, optional `system_prompt`, `temperature` validated in `0.0–2.0`, with `502` guard for malformed upstream payloads).
+   - `GET /api/weather`: Open-Meteo current weather lookup (`lat` in `-90..90`, `lon` in `-180..180` provided together, optional `city`) with offline fallback.
 
 ---
 
@@ -259,7 +259,7 @@ pip install -r requirements-dev.txt
 ```
 
 ### Running the Test Suite
-Run the full test suite (56 unit tests: 14 backend + 42 tools) and asset verification checks:
+Run the full test suite (59 unit tests: 15 backend + 44 tools) and asset verification checks:
 ```bash
 python run_tests.py
 ```
@@ -281,13 +281,13 @@ python -m unittest discover tests -v
    - `GET /`: Verifies root welcome response and service descriptor.
    - `GET /api/status`: Validates service availability, version string, and health metrics.
    - `POST /api/music/classify`: Ensures heuristic and mocked LLM genre classification map acoustic features to valid companion dance styles (EDM, Hip-Hop/Drill, Rock/Metal, Lo-Fi, Ballad, and Pop) and normalize unknown LLM labels to `Pop`.
-   - `POST /api/ai/ask`: Validates payload schema, prompt validation, mocked completion responses, and upstream HTTP status preservation.
-   - `GET /api/weather`: Validates default and custom coordinate weather responses with Open-Meteo fallback handling.
+   - `POST /api/ai/ask`: Validates payload schema, non-empty prompt and `0.0–2.0` temperature checks, mocked completion responses, malformed upstream `502` handling, and upstream HTTP status preservation.
+   - `GET /api/weather`: Validates default/custom coordinate weather responses, `lat`/`lon` bounds and paired-parameter checks, WMO code mapping, and Open-Meteo fallback handling.
 
 2. **Developer Tools & Firmware Assets (`tests/test_tools.py`)**:
    - `run_tests.py`: Verifies `--list` test discovery and `--filter` (`-k`) name matching.
    - `tools/admin_server.py`: Checks default and custom CLI arguments (`--port`, `--ip`, `--no-browser`), port range validation (`1–65535`), ESP32 IP probe fallback, `/api/device/ip` PNA headers, `/esp/*` upstream HTTP error preservation & 502 unreachable handling, and malformed `Content-Length` 400 guards.
-   - `tools/audio_beat_analyzer.py`: Verifies audio sampling constants, CLI flags (`--ip`, `--no-standalone`, `--no-dashboard`), DSP frame energy/silence tracking, and tempo/genre estimation.
+   - `tools/audio_beat_analyzer.py`: Verifies audio sampling constants, CLI flags (`--ip`, `--no-standalone`, `--no-dashboard`, `--check-config`), IP normalization/validation, DSP frame energy/silence tracking, and tempo/genre estimation.
    - `tools/build_web_ui_header.py`: Verifies `--check`, `--dry-run`, and `-i`/`-o` CLI execution, ensuring `src/web_ui.h` stays synchronized with `web/index.html`.
    - `tools/create_delta_icons.py`: Validates isolated RGB icon generation and `--output-dir` (`-o`) CLI execution.
    - `tools/gen_pwa_header.py`: Verifies byte conversion, `--dry-run`, `--check` synchronization against `src/pwa_assets.h`, manifest JSON validation, missing-file error exit codes, and header format for PWA icons.
@@ -296,7 +296,7 @@ python -m unittest discover tests -v
    - `tools/setup_vercel_pna.py`: Verifies PNA URL pattern generation, CLI flags (`--ip`, `--dry-run`, `--skip-ping`), empty-IP exit code validation, and registry-safe dry-run behavior.
    - `tools/spotify_auth.py`: Verifies OAuth CLI flags (`--ip`, `--redirect-uri`, `--code`, `--url-only`, `--timeout` positive validation), authorization URL construction, HTTP error reporting, and redirect/raw code extraction.
    - `tools/spotify_desk_sync.py`: Verifies CLI flags (`--ip`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify`, `--check-config`), track metadata cleanup, genre/LED mapping, media line parsing, and 160x128 smart album art fitting.
-   - `tools/talk_to_pet.py`: Checks CLI argument parser defaults and custom `--url`, `--timeout`, `--json`, and `--no-fallback` endpoint error handling.
+   - `tools/talk_to_pet.py`: Checks CLI argument parser defaults, positive `--timeout` and `http(s)://` `--url` validation, and custom `--json` / `--no-fallback` endpoint error handling.
    - `tools/test_push_image.py`: Tests RGB565 big-endian buffer generation, ASCII multipart boundary validation, CLI flags (`--ip`, `--port`, `--color`, `--timeout`, `--dry-run`), and OTA display payload construction.
    - `tools/update_web_ui.py`: Verifies idempotent PWA/SVG HTML transformations, `--dry-run` previews, and optional `--rebuild-header` synchronization of `src/web_ui.h`.
 

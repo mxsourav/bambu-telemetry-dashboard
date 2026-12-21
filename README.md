@@ -1,7 +1,7 @@
 # STΔN studio. - ESP32 3D Printer Monitor and Autonomous Desk Companion
 
 [![Release](https://img.shields.io/badge/Release-Phase%202%20Stable-10b981.svg?style=flat-square)]()
-[![Tests](https://img.shields.io/badge/Tests-56%20Passed-brightgreen.svg?style=flat-square)]()
+[![Tests](https://img.shields.io/badge/Tests-59%20Passed-brightgreen.svg?style=flat-square)]()
 [![Mood Engine](https://img.shields.io/badge/Desk%20Pet-20%20Mood%20States-ec4899.svg?style=flat-square)](#desk-pet-emotional-states-and-timing)
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP32%20Core%202.0.17-f58220.svg?style=flat-square&logo=platformio)](https://platformio.org/)
 [![Graphics Engine](https://img.shields.io/badge/LovyanGFX-100%20FPS%20DMA-007acc.svg?style=flat-square)]()
@@ -37,7 +37,7 @@ For the in-depth hardware, wiring, and driver troubleshooting manual, see [docs/
 | **Music Sync RGB LED Mode** | 🟢 Production | ESP32 Core 1 | Analog RGB Strip (GPIO 27/22/21) | Transient beat flash engine with white strobe accent and Core 1 flash guard |
 | **Dynamic Printer IP Discovery** | 🟢 Production | ESP32 Core 0 | Subnet Port-8883 Scan & `/api/printer/ip` | Auto-discovers dynamic Bambu Lab LAN IP and avoids needless TLS handshakes |
 | **Render Cloud Backend** | 🟢 Deployed | Render Cloud | Python 3.11 / FastAPI | 24/7 cloud fallback for AI inference and Spotify token refresh |
-| **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 56 unit tests covering backend APIs, audio rules, asset pipelines, HTTP proxy/JSON guards, runner filters & CLI tools |
+| **Automated Test Suite & QA** | 🟢 Production | Python 3.10+ | `unittest` (`run_tests.py`) | 59 unit tests covering backend APIs, audio rules, asset pipelines, HTTP proxy/JSON guards, CLI validation, runner filters & CLI tools |
 | **Private Network Access (PNA)** | 🟢 Production | Chrome / Edge | Chromium Security Flags / Script | Seamless cross-origin bypass for public Vercel PWA to private ESP32 IP |
 
 ---
@@ -193,7 +193,7 @@ The desk companion features a real-time Audio Beat Pattern Analyzer (`tools/audi
 - Acoustic / Ballad (Style 5): Detected via slow tempo (<68 BPM) and sparse acoustic transients. Companion executes a 2.5px slow breathing rhythm with steady gaze.
 - Pop / Commercial (Style 0): Detected via balanced rhythmic transients at 95-125 BPM. Companion executes a joyful upbeat bounce.
 
-The audio engine runs automatically inside `tools/spotify_desk_sync.py` or standalone via `python tools/audio_beat_analyzer.py` (supporting `--ip <esp32_ip>`, `--no-standalone`, and `--no-dashboard`) with an interactive terminal HUD. `tools/spotify_desk_sync.py` also supports `--ip <esp32_ip>`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify <artist> <title>`, and `--check-config`.
+The audio engine runs automatically inside `tools/spotify_desk_sync.py` or standalone via `python tools/audio_beat_analyzer.py` (supporting `--ip <esp32_ip>`, `--no-standalone`, `--no-dashboard`, and `--check-config`) with an interactive terminal HUD. `tools/spotify_desk_sync.py` also supports `--ip <esp32_ip>`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify <artist> <title>`, and `--check-config`. Both tools normalize target hosts (stripping URL schemes/trailing slashes) and use silent, bounded ARP discovery.
 
 ---
 
@@ -222,7 +222,7 @@ The cortex runs three background sentinels that autonomously actuate the physica
 
 ### Conversational Interface & Cortex CLI
 Users can interact with the companion directly or manage the cognitive daemon via CLI:
-- Quick Query: `python tools/talk_to_pet.py "How is my print doing?"` (supports `--url`, `--timeout`, `--json`, and `--no-fallback`) or double-click `tools/chat_with_stan.bat`.
+- Quick Query: `python tools/talk_to_pet.py "How is my print doing?"` (supports `--url` validated as `http(s)://`, positive `--timeout`, `--json`, and `--no-fallback`) or double-click `tools/chat_with_stan.bat`.
 - One-Shot Cortex Query: `python tools/pet_ai_cortex.py --ask How is my print doing?`
 - Cortex Daemon & CLI Flags: `python tools/pet_ai_cortex.py` supports `--ip <esp32_ip>`, `--port` / `-p <port>` (default `8765`, validated `1–65535`), `--no-prewarm`, and `--check-config` (prints a sanitized JSON configuration summary without exposing API keys).
 - Local Cortex HTTP API (`http://127.0.0.1:8765`): Exposes `GET /api/ai/status`, `GET`/`POST /api/ai/config`, `POST /api/ai/ask`, `POST /api/ai/test`, and `/esp/*` pass-through proxying with JSON/`Content-Length` validation and upstream HTTP status preservation.
@@ -355,7 +355,7 @@ python run_tests.py
 python run_tests.py --list
 python run_tests.py --filter talk_to_pet --failfast
 ```
-This runs 56 unit tests (14 backend API tests and 42 developer tool tests) and validates that embedded headers (`src/web_ui.h` and `src/pwa_assets.h`) remain synchronized with source assets (`web/`).
+This runs 59 unit tests (15 backend API tests and 44 developer tool tests) and validates that embedded headers (`src/web_ui.h` and `src/pwa_assets.h`) remain synchronized with source assets (`web/`).
 
 ---
 
