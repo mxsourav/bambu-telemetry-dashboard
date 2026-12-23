@@ -50,7 +50,17 @@ import threading
 import psutil
 from PIL import Image, ImageOps, ImageFilter
 
-DEVICE_IP = os.environ.get("DEVICE_IP", "") or os.environ.get("ESP32_IP", "") or DEFAULT_DEVICE_IP
+def _normalize_device_ip(raw_ip):
+    """Strip scheme and trailing slashes from an ESP32 host/IP string."""
+    cleaned = (raw_ip or "").strip()
+    for prefix in ("http://", "https://"):
+        if cleaned.lower().startswith(prefix):
+            cleaned = cleaned[len(prefix):]
+            break
+    return cleaned.rstrip("/")
+
+
+DEVICE_IP = _normalize_device_ip(os.environ.get("DEVICE_IP", "") or os.environ.get("ESP32_IP", "")) or DEFAULT_DEVICE_IP
 
 
 def find_device_ip(candidates=None):
@@ -851,16 +861,6 @@ def build_parser():
         help="Print resolved paths and daemon configuration as JSON and exit.",
     )
     return parser
-
-
-def _normalize_device_ip(raw_ip):
-    """Strip scheme and trailing slashes from an ESP32 host/IP string."""
-    cleaned = raw_ip.strip()
-    for prefix in ("http://", "https://"):
-        if cleaned.lower().startswith(prefix):
-            cleaned = cleaned[len(prefix):]
-            break
-    return cleaned.rstrip("/")
 
 
 def main(argv=None):

@@ -14,6 +14,7 @@ After this 1-minute setup:
 import argparse
 import base64
 import json
+import math
 import os
 import sys
 import urllib.error
@@ -63,6 +64,16 @@ def build_parser():
         help=f"HTTP request timeout in seconds (default: {DEFAULT_TIMEOUT})",
     )
     return parser
+
+
+def _normalize_target_ip(raw_ip):
+    """Strip URL scheme and trailing slashes from a target host/IP string."""
+    cleaned = (raw_ip or "").strip()
+    for prefix in ("http://", "https://"):
+        if cleaned.lower().startswith(prefix):
+            cleaned = cleaned[len(prefix):]
+            break
+    return cleaned.rstrip("/")
 
 
 def build_auth_url(client_id=CLIENT_ID, redirect_uri=REDIRECT_URI, scopes=SCOPES):
@@ -132,8 +143,12 @@ def exchange_code(
 
 
 def save_to_esp32(refresh_token, device_ip=DEFAULT_DEVICE_IP, timeout=5.0):
-    print(f"[DEVICE] Sending permanent token to Desk Monitor at http://{device_ip}/...")
-    target_url = f"http://{device_ip}/api/spotify/token"
+    target_ip = _normalize_target_ip(device_ip)
+    if not target_ip:
+        print("[ERROR] Target ESP32 IP address must be non-empty.", file=sys.stderr)
+        return False
+    print(f"[DEVICE] Sending permanent token to Desk Monitor at http://{target_ip}/...")
+    target_url = f"http://{target_ip}/api/spotify/token"
     data = json.dumps({"refresh_token": refresh_token}).encode()
 
     req = urllib.request.Request(target_url, data=data, headers={
@@ -159,9 +174,21 @@ def save_to_esp32(refresh_token, device_ip=DEFAULT_DEVICE_IP, timeout=5.0):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    if args.timeout <= 0:
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
         print(f"[ERROR] Timeout must be positive, got {args.timeout}.", file=sys.stderr)
         return 2
+
+    target_ip = _normalize_target_ip(args.ip)
+    if not target_ip:
+        print("[ERROR] Target --ip must be non-empty.", file=sys.stderr)
+        return 2
+    args.ip = target_ip
+
+    redirect_uri = (args.redirect_uri or "").strip()
+    if not redirect_uri.startswith(("http://", "https://")):
+        print(f"[ERROR] Redirect URI must start with http:// or https://, got {args.redirect_uri!r}.", file=sys.stderr)
+        return 2
+    args.redirect_uri = redirect_uri
 
     auth_url = build_auth_url(redirect_uri=args.redirect_uri)
 

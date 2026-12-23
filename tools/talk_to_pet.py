@@ -5,6 +5,7 @@ Queries the local Pet AI Cortex or direct NVIDIA NIM inference microservice.
 
 import argparse
 import json
+import math
 import sys
 import urllib.error
 import urllib.request
@@ -77,7 +78,7 @@ def query_cortex(prompt, api_url=DEFAULT_API_URL, timeout=DEFAULT_TIMEOUT, allow
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    if args.timeout <= 0:
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
         print(f"[ERROR] Timeout must be positive, got {args.timeout}.", file=sys.stderr)
         return 2
     api_url = args.url.strip()

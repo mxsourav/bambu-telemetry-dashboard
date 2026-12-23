@@ -118,9 +118,21 @@ def load_config():
 CONFIG = load_config()
 
 
+def _normalize_target_ip(raw_ip):
+    """Strip URL scheme and trailing slashes from an ESP32 host/IP string."""
+    cleaned = (raw_ip or "").strip()
+    for prefix in ("http://", "https://"):
+        if cleaned.lower().startswith(prefix):
+            cleaned = cleaned[len(prefix):]
+            break
+    return cleaned.rstrip("/")
+
+
 class PetAICortex:
     def __init__(self, esp_ip=None, prewarm=True):
-        self.esp_ip = esp_ip or os.environ.get("ESP32_IP") or self.discover_esp_ip()
+        raw_ip = esp_ip or os.environ.get("ESP32_IP")
+        normalized = _normalize_target_ip(raw_ip) if raw_ip else ""
+        self.esp_ip = normalized or self.discover_esp_ip()
         self.cfg = load_config()
         self.nim_key = self.cfg.get("nvidia_api_key", "")
         self.primary_reflex_model = self.cfg.get("primary_reflex_model", "nvidia/nemotron-3.5-bolt-e4b")
@@ -161,7 +173,10 @@ class PetAICortex:
         """Auto-discover ESP32 IP via ARP cache or default fallback."""
         candidates = ["192.168.137.35", "192.168.0.154", "192.168.137.171"]
         try:
-            arp = subprocess.check_output("arp -a", shell=True).decode("utf-8", errors="ignore")
+            creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            arp = subprocess.check_output(
+                ["arp", "-a"], timeout=2, creationflags=creationflags
+            ).decode("utf-8", errors="ignore")
             for line in arp.split("\n"):
                 if "b0-cb-d8-0a-a9-54" in line.lower() or "dynamic" in line.lower():
                     parts = line.split()
@@ -1003,10 +1018,19 @@ def main(argv=None):
     if not (1 <= args.port <= 65535):
         print(f"[ERROR] Port must be between 1 and 65535, got {args.port}.", file=sys.stderr)
         return 2
+
+    target_ip = None
+    if args.ip is not None:
+        target_ip = _normalize_target_ip(args.ip)
+        if not target_ip:
+            print("[ERROR] Target --ip must be non-empty.", file=sys.stderr)
+            return 2
+
     if args.check_config:
         cfg = load_config()
+        env_ip = _normalize_target_ip(os.environ.get("ESP32_IP", ""))
         summary = {
-            "esp_ip": args.ip or os.environ.get("ESP32_IP") or DEFAULT_ESP_IP,
+            "esp_ip": target_ip or env_ip or DEFAULT_ESP_IP,
             "port": args.port,
             "nvidia_base_url": cfg.get("nvidia_base_url"),
             "primary_reflex_model": cfg.get("primary_reflex_model"),
@@ -1020,9 +1044,12 @@ def main(argv=None):
         print(json.dumps(summary, indent=2))
         return 0
 
-    cortex = PetAICortex(esp_ip=args.ip, prewarm=not args.no_prewarm)
-    if args.ask:
-        query = " ".join(args.ask)
+    cortex = PetAICortex(esp_ip=target_ip, prewarm=not args.no_prewarm)
+    if args.ask is not None:
+        query = " ".join(args.ask).strip()
+        if not query:
+            print("[ERROR] --ask prompt must be non-empty.", file=sys.stderr)
+            return 2
         out = cortex.generate_response(query, prefer_deep_cognition=True)
         cortex.actuate(out)
         return 0

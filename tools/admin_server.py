@@ -274,7 +274,15 @@ def run_server(args=None):
     elif args.no_probe:
         print(f" Probing skipped. Using default target: http://{g_target_ip}/")
     else:
-        candidates = [c.strip() for c in args.candidates.split(",")] if args.candidates else DEFAULT_CANDIDATE_IPS
+        if args.candidates is not None:
+            candidates = [
+                c for c in (_normalize_target_ip(item) for item in args.candidates.split(",")) if c
+            ]
+            if not candidates:
+                print(" Error: --candidates must include at least one non-empty IP.", file=sys.stderr)
+                return 2
+        else:
+            candidates = DEFAULT_CANDIDATE_IPS
         print(" Probing for ESP32 Desk Monitor...")
         g_target_ip = probe_esp_ip(candidates)
         print(f" Target Device: http://{g_target_ip}/")
@@ -282,7 +290,7 @@ def run_server(args=None):
     if not args.no_pna:
         try:
             from setup_vercel_pna import apply_browser_policies
-            apply_browser_policies()
+            apply_browser_policies(target_ip=g_target_ip)
         except Exception:
             pass
 

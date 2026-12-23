@@ -100,10 +100,13 @@ def apply_browser_policies(target_ip=DEFAULT_TARGET_IP, dry_run=False):
 
 
 def test_esp_connectivity(target_ip=DEFAULT_TARGET_IP):
-    print(f"[2/3] Verifying ESP32 connection at http://{target_ip} ...")
+    normalized_ip = _normalize_target_ip(target_ip)
+    if not normalized_ip:
+        raise ValueError("Target IP address must be non-empty.")
+    print(f"[2/3] Verifying ESP32 connection at http://{normalized_ip} ...")
     try:
         req = urllib.request.Request(
-            f"http://{target_ip}/api/status",
+            f"http://{normalized_ip}/api/status",
             headers={"User-Agent": "Vercel-Auto-Setup/1.0"}
         )
         with urllib.request.urlopen(req, timeout=3) as resp:

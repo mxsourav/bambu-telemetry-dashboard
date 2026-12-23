@@ -1011,6 +1011,123 @@ class ToolsTestCase(unittest.TestCase):
             self.assertEqual(rc_manifest, 2)
             self.assertIn("must be a JSON object", err_manifest.getvalue())
 
+    def test_pet_ai_cortex_ip_normalization_ask_validation_and_silent_arp(self):
+        import io
+        import json
+        from contextlib import redirect_stdout, redirect_stderr
+        from unittest.mock import MagicMock, patch
+        from tools import pet_ai_cortex
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = pet_ai_cortex.main(["--check-config", "--ip", "http://192.168.137.42/"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(buf.getvalue())["esp_ip"], "192.168.137.42")
+
+        for bad_ip in ("   ", "https:///"):
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                self.assertEqual(pet_ai_cortex.main(["--ip", bad_ip, "--check-config"]), 2)
+            self.assertIn("Target --ip must be non-empty", err_buf.getvalue())
+
+        err_ask = io.StringIO()
+        with redirect_stderr(err_ask):
+            rc_ask = pet_ai_cortex.main(["--ip", "127.0.0.1", "--no-prewarm", "--ask", "   "])
+        self.assertEqual(rc_ask, 2)
+        self.assertIn("--ask prompt must be non-empty", err_ask.getvalue())
+
+        cortex = pet_ai_cortex.PetAICortex(esp_ip="http://192.168.137.88/", prewarm=False)
+        self.assertEqual(cortex.esp_ip, "192.168.137.88")
+
+        fake_resp = MagicMock()
+        fake_resp.status = 200
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.__exit__.return_value = False
+        with patch("subprocess.check_output", return_value=b"  192.168.137.99  b0-cb-d8-0a-a9-54  dynamic\n") as arp_mock, \
+             patch("urllib.request.urlopen", return_value=fake_resp):
+            discovered = cortex.discover_esp_ip()
+        self.assertEqual(discovered, "192.168.137.35")
+        self.assertEqual(arp_mock.call_args.args[0], ["arp", "-a"])
+        self.assertFalse(arp_mock.call_args.kwargs.get("shell", False))
+        self.assertEqual(arp_mock.call_args.kwargs.get("timeout"), 2)
+
+    def test_spotify_auth_and_talk_to_pet_finite_timeout_and_ip_guards(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from unittest.mock import MagicMock, patch
+        from tools import setup_vercel_pna, spotify_auth, talk_to_pet
+
+        for bad_timeout in ("nan", "inf", "-1"):
+            err_sp = io.StringIO()
+            with redirect_stderr(err_sp):
+                self.assertEqual(spotify_auth.main(["--timeout", bad_timeout, "--url-only"]), 2)
+            self.assertIn("Timeout must be positive", err_sp.getvalue())
+
+            err_talk = io.StringIO()
+            with redirect_stderr(err_talk):
+                self.assertEqual(talk_to_pet.main(["--timeout", bad_timeout, "hello"]), 2)
+            self.assertIn("Timeout must be positive", err_talk.getvalue())
+
+        for bad_ip in ("   ", "http:///"):
+            err_ip = io.StringIO()
+            with redirect_stderr(err_ip):
+                self.assertEqual(spotify_auth.main(["--ip", bad_ip, "--url-only"]), 2)
+            self.assertIn("Target --ip must be non-empty", err_ip.getvalue())
+
+        err_redir = io.StringIO()
+        with redirect_stderr(err_redir):
+            self.assertEqual(spotify_auth.main(["--redirect-uri", "ftp://example.com/cb", "--url-only"]), 2)
+        self.assertIn("Redirect URI must start with http:// or https://", err_redir.getvalue())
+
+        fake_resp = MagicMock()
+        fake_resp.read.return_value = b'{"ok":true}'
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.__exit__.return_value = False
+        with patch("urllib.request.urlopen", return_value=fake_resp) as url_mock, \
+             redirect_stdout(io.StringIO()):
+            self.assertTrue(spotify_auth.save_to_esp32("tok_123", device_ip="http://192.168.137.35/"))
+        self.assertEqual(url_mock.call_args.args[0].full_url, "http://192.168.137.35/api/spotify/token")
+
+        with redirect_stderr(io.StringIO()):
+            self.assertFalse(spotify_auth.save_to_esp32("tok_123", device_ip="   "))
+
+        pna_resp = MagicMock()
+        pna_resp.read.return_value = b'{"heap_free":1234,"uptime_s":10,"app_mode":"pet"}'
+        pna_resp.__enter__.return_value = pna_resp
+        pna_resp.__exit__.return_value = False
+        with patch("urllib.request.urlopen", return_value=pna_resp) as pna_mock, \
+             redirect_stdout(io.StringIO()):
+            self.assertTrue(setup_vercel_pna.test_esp_connectivity("http://192.168.1.42/"))
+        self.assertEqual(pna_mock.call_args.args[0].full_url, "http://192.168.1.42/api/status")
+        with self.assertRaises(ValueError):
+            setup_vercel_pna.test_esp_connectivity("   ")
+
+    def test_admin_server_candidates_validation_and_pna_target_forwarding(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from unittest.mock import MagicMock, patch
+        import admin_server
+        import setup_vercel_pna
+
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            rc = admin_server.main(["--candidates", " , http:/// ", "--no-browser", "--no-pna"])
+        self.assertEqual(rc, 2)
+        self.assertIn("--candidates must include at least one non-empty IP", err_buf.getvalue())
+
+        fake_server = MagicMock()
+        fake_server.serve_forever.side_effect = KeyboardInterrupt()
+        orig_ip = admin_server.g_target_ip
+        try:
+            with patch.object(admin_server, "ThreadedHTTPServer", return_value=fake_server), \
+                 patch.object(setup_vercel_pna, "apply_browser_policies", return_value=0) as pna_mock, \
+                 redirect_stdout(io.StringIO()):
+                rc_ok = admin_server.main(["--ip", "http://192.168.137.77/", "--no-browser"])
+            self.assertEqual(rc_ok, 0)
+            pna_mock.assert_called_once_with(target_ip="192.168.137.77")
+        finally:
+            admin_server.g_target_ip = orig_ip
+
 
 if __name__ == "__main__":
     unittest.main()
