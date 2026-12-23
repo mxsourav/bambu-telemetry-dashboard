@@ -198,7 +198,7 @@ To enable seamless browser access:
    ```bash
    python tools/setup_vercel_pna.py --ip 192.168.137.35
    ```
-   Pass `--dry-run` to preview policy targets without modifying the Windows Registry, or `--skip-ping` to skip the ESP32 `/api/status` check.
+   Pass `--dry-run` to preview policy targets without modifying the Windows Registry, or `--skip-ping` to skip the ESP32 `/api/status` check (`--ip` automatically strips `http://`/`https://` schemes and trailing slashes).
 2. The helper writes HKCU `InsecureContentAllowedForUrls` and `InsecurePrivateNetworkRequestsAllowedForUrls` policies for Chrome, Edge, and Brave so `https://*.vercel.app` can reach your local ESP32 IP.
 3. Alternatively, in Chrome or Edge navigate to `chrome://flags` and set **Insecure origins treated as secure** to your ESP32's IP address (`http://192.168.137.35`).
 
@@ -259,7 +259,7 @@ pip install -r requirements-dev.txt
 ```
 
 ### Running the Test Suite
-Run the full test suite (59 unit tests: 15 backend + 44 tools) and asset verification checks:
+Run the full test suite (60 unit tests: 15 backend + 45 tools) and asset verification checks:
 ```bash
 python run_tests.py
 ```
@@ -290,14 +290,14 @@ python -m unittest discover tests -v
    - `tools/audio_beat_analyzer.py`: Verifies audio sampling constants, CLI flags (`--ip`, `--no-standalone`, `--no-dashboard`, `--check-config`), IP normalization/validation, DSP frame energy/silence tracking, and tempo/genre estimation.
    - `tools/build_web_ui_header.py`: Verifies `--check`, `--dry-run`, and `-i`/`-o` CLI execution, ensuring `src/web_ui.h` stays synchronized with `web/index.html`.
    - `tools/create_delta_icons.py`: Validates isolated RGB icon generation and `--output-dir` (`-o`) CLI execution.
-   - `tools/gen_pwa_header.py`: Verifies byte conversion, `--dry-run`, `--check` synchronization against `src/pwa_assets.h`, manifest JSON validation, missing-file error exit codes, and header format for PWA icons.
+   - `tools/gen_pwa_header.py`: Verifies byte conversion, `--dry-run`, `--check` synchronization against `src/pwa_assets.h`, manifest JSON object schema validation, missing-file error exit codes, and header format for PWA icons.
    - `tools/pet_ai_cortex.py`: Verifies CLI flags (`--ip`, `--port` `1–65535`, `--ask`, `--no-prewarm`, `--check-config`), TFT display ASCII/emoji sanitization, JSON extraction, HTTP JSON/`Content-Length` 400 guards, `/esp/*` proxy error forwarding, offline reflex and genre classification, and sanitized `--check-config` JSON output.
    - `tools/render_doc_images.py`: Tests documentation visual rendering into temporary output directories, repo-relative default `OUT_DIR`, and `--out-dir` / `--only` CLI flags.
-   - `tools/setup_vercel_pna.py`: Verifies PNA URL pattern generation, CLI flags (`--ip`, `--dry-run`, `--skip-ping`), empty-IP exit code validation, and registry-safe dry-run behavior.
+   - `tools/setup_vercel_pna.py`: Verifies PNA URL pattern generation, IP scheme/slash normalization, CLI flags (`--ip`, `--dry-run`, `--skip-ping`), empty-IP exit code validation, and registry-safe dry-run behavior.
    - `tools/spotify_auth.py`: Verifies OAuth CLI flags (`--ip`, `--redirect-uri`, `--code`, `--url-only`, `--timeout` positive validation), authorization URL construction, HTTP error reporting, and redirect/raw code extraction.
    - `tools/spotify_desk_sync.py`: Verifies CLI flags (`--ip`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify`, `--check-config`), track metadata cleanup, genre/LED mapping, media line parsing, and 160x128 smart album art fitting.
    - `tools/talk_to_pet.py`: Checks CLI argument parser defaults, positive `--timeout` and `http(s)://` `--url` validation, and custom `--json` / `--no-fallback` endpoint error handling.
-   - `tools/test_push_image.py`: Tests RGB565 big-endian buffer generation, ASCII multipart boundary validation, CLI flags (`--ip`, `--port`, `--color`, `--timeout`, `--dry-run`), and OTA display payload construction.
+   - `tools/test_push_image.py`: Tests RGB565 big-endian buffer generation, ASCII multipart boundary validation, CLI flags (`--ip`, `--port`, `--color`, `--timeout`, `--dry-run`), IP normalization, positive finite timeout checks, and OTA display payload construction.
    - `tools/update_web_ui.py`: Verifies idempotent PWA/SVG HTML transformations, `--dry-run` previews, and optional `--rebuild-header` synchronization of `src/web_ui.h`.
 
 ### Firmware Asset & Documentation Generators
