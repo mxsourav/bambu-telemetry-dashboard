@@ -12,6 +12,11 @@ try:
 except ImportError:
     winreg = None
 
+try:
+    from net_utils import normalize_target_ip as _normalize_target_ip
+except ImportError:
+    from tools.net_utils import normalize_target_ip as _normalize_target_ip
+
 DEFAULT_TARGET_IP = "192.168.137.140"
 
 POLICIES = [
@@ -19,16 +24,6 @@ POLICIES = [
     ("Microsoft Edge", r"Software\Policies\Microsoft\Edge"),
     ("Brave Software", r"Software\Policies\BraveSoftware\Brave"),
 ]
-
-
-def _normalize_target_ip(raw_ip):
-    """Strip URL scheme and trailing slashes from an ESP32 host/IP string."""
-    cleaned = (raw_ip or "").strip()
-    for prefix in ("http://", "https://"):
-        if cleaned.lower().startswith(prefix):
-            cleaned = cleaned[len(prefix):]
-            break
-    return cleaned.rstrip("/")
 
 
 def build_patterns(target_ip=DEFAULT_TARGET_IP):

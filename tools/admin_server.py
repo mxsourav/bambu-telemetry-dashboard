@@ -22,6 +22,19 @@ import webbrowser
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from socketserver import ThreadingMixIn
 
+try:
+    from net_utils import (
+        discover_devices_from_arp,
+        is_valid_port,
+        normalize_target_ip as _normalize_target_ip,
+    )
+except ImportError:
+    from tools.net_utils import (
+        discover_devices_from_arp,
+        is_valid_port,
+        normalize_target_ip as _normalize_target_ip,
+    )
+
 DEFAULT_CANDIDATE_IPS = [
     "192.168.137.140",
     "192.168.137.35",
@@ -32,33 +45,26 @@ DEFAULT_CANDIDATE_IPS = [
 ]
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB_DIR = os.environ.get("STAN_WEB_DIR", os.path.join(REPO_ROOT, "web"))
+MAX_PROXY_BODY_BYTES = 16 * 1024 * 1024
+_SKIP_PROXY_HEADERS = {
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "access-control-allow-origin",
+    "access-control-allow-methods",
+    "access-control-allow-headers",
+    "access-control-allow-private-network",
+    "cache-control",
+}
 
 g_target_ip = "192.168.137.140"
 g_printer_ip = "192.168.137.171"
+g_candidate_ips = list(DEFAULT_CANDIDATE_IPS)
 
 
 def find_devices_from_arp():
     """Parses local ARP cache to find ESP32 and Bambu Lab printer MAC addresses."""
-    esp_ip = None
-    printer_ip = None
-    try:
-        import subprocess
-        creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        out = subprocess.check_output(
-            ["arp", "-a"], timeout=2, creationflags=creationflags
-        ).decode("latin1", errors="ignore")
-        for line in out.splitlines():
-            parts = line.strip().split()
-            if len(parts) >= 2:
-                ip = parts[0]
-                mac = parts[1].lower().replace("-", ":")
-                if mac.startswith("b0:cb:d8") or mac == "b0:cb:d8:0a:a9:54":
-                    esp_ip = ip
-                elif mac.startswith("80:45:6b") or mac == "80:45:6b:33:57:14":
-                    printer_ip = ip
-    except Exception:
-        pass
-    return esp_ip, printer_ip
+    return discover_devices_from_arp(timeout=2)
 
 
 def sync_printer_ip_to_esp(esp_ip, printer_ip):
@@ -156,7 +162,7 @@ class AdminRequestHandler(SimpleHTTPRequestHandler):
                 resp_data = resp.read()
                 self.send_response(resp.status)
                 for k, v in resp.headers.items():
-                    if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
+                    if k.lower() not in _SKIP_PROXY_HEADERS:
                         self.send_header(k, v)
                 self.send_header("Content-Length", str(len(resp_data)))
                 self.end_headers()
@@ -165,7 +171,7 @@ class AdminRequestHandler(SimpleHTTPRequestHandler):
             resp_data = e.read()
             self.send_response(e.code)
             for k, v in e.headers.items():
-                if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
+                if k.lower() not in _SKIP_PROXY_HEADERS:
                     self.send_header(k, v)
             self.send_header("Content-Length", str(len(resp_data)))
             self.end_headers()
@@ -186,7 +192,7 @@ class AdminRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if clean_path in ["/api/discover", "/api/rescan"]:
-            probe_esp_ip()
+            probe_esp_ip(g_candidate_ips)
             self._write_json(200, {
                 "device_ip": g_target_ip,
                 "printer_ip": g_printer_ip,
@@ -195,15 +201,16 @@ class AdminRequestHandler(SimpleHTTPRequestHandler):
             return
 
         # Reverse proxy: /esp/... -> http://{g_target_ip}/...
-        if self.path.startswith("/esp/"):
+        if clean_path.startswith("/esp/"):
             self._proxy_to_esp(method="GET", timeout=3.5)
             return
 
         return super().do_GET()
 
     def do_POST(self):
+        clean_path = self.path.split("?")[0]
         # Reverse proxy for POST actions
-        if self.path.startswith("/esp/"):
+        if clean_path.startswith("/esp/"):
             try:
                 length = int(self.headers.get("Content-Length", 0))
             except (TypeError, ValueError):
@@ -211,6 +218,9 @@ class AdminRequestHandler(SimpleHTTPRequestHandler):
                 return
             if length < 0:
                 self._write_json(400, {"error": "Negative Content-Length header"})
+                return
+            if length > MAX_PROXY_BODY_BYTES:
+                self._write_json(413, {"error": "Request payload too large"})
                 return
             body = self.rfile.read(length) if length > 0 else b""
             self._proxy_to_esp(method="POST", body=body, timeout=4.5)
@@ -236,24 +246,14 @@ def build_parser():
     return parser
 
 
-def _normalize_target_ip(raw_ip):
-    """Strip scheme and trailing slashes from an explicit ESP32 host/IP string."""
-    cleaned = raw_ip.strip()
-    for prefix in ("http://", "https://"):
-        if cleaned.lower().startswith(prefix):
-            cleaned = cleaned[len(prefix):]
-            break
-    return cleaned.rstrip("/")
-
-
 def run_server(args=None):
-    global g_target_ip
+    global g_target_ip, g_candidate_ips
 
     if args is None:
         parser = build_parser()
         args = parser.parse_args()
 
-    if not (1 <= args.port <= 65535):
+    if not is_valid_port(args.port):
         print(f" Error: Port must be between 1 and 65535, got {args.port}.", file=sys.stderr)
         return 2
 
@@ -282,7 +282,8 @@ def run_server(args=None):
                 print(" Error: --candidates must include at least one non-empty IP.", file=sys.stderr)
                 return 2
         else:
-            candidates = DEFAULT_CANDIDATE_IPS
+            candidates = list(DEFAULT_CANDIDATE_IPS)
+        g_candidate_ips = list(candidates)
         print(" Probing for ESP32 Desk Monitor...")
         g_target_ip = probe_esp_ip(candidates)
         print(f" Target Device: http://{g_target_ip}/")

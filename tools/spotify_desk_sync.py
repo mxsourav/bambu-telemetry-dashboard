@@ -50,15 +50,18 @@ import threading
 import psutil
 from PIL import Image, ImageOps, ImageFilter
 
-def _normalize_device_ip(raw_ip):
-    """Strip scheme and trailing slashes from an ESP32 host/IP string."""
-    cleaned = (raw_ip or "").strip()
-    for prefix in ("http://", "https://"):
-        if cleaned.lower().startswith(prefix):
-            cleaned = cleaned[len(prefix):]
-            break
-    return cleaned.rstrip("/")
-
+try:
+    from net_utils import (
+        map_wmo_weather_code,
+        normalize_target_ip as _normalize_device_ip,
+        read_arp_table,
+    )
+except ImportError:
+    from tools.net_utils import (
+        map_wmo_weather_code,
+        normalize_target_ip as _normalize_device_ip,
+        read_arp_table,
+    )
 
 DEVICE_IP = _normalize_device_ip(os.environ.get("DEVICE_IP", "") or os.environ.get("ESP32_IP", "")) or DEFAULT_DEVICE_IP
 
@@ -78,26 +81,20 @@ def find_device_ip(candidates=None):
 
     # Check ARP table for ESP32 MAC address only when using default discovery
     if candidates is None:
-        try:
-            creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            out = subprocess.check_output(
-                ["arp", "-a"], timeout=2, creationflags=creationflags
-            ).decode(errors="ignore")
-            for line in out.splitlines():
-                if "b0-cb-d8-0a-a9-54" in line.lower():
-                    parts = line.split()
-                    if parts:
-                        cand = parts[0]
-                        try:
-                            with urllib.request.urlopen(f"http://{cand}/api/status", timeout=0.5) as r:
-                                if r.status == 200:
-                                    DEVICE_IP = cand
-                                    return cand
-                        except Exception:
-                            DEVICE_IP = cand
-                            return cand
-        except Exception:
-            pass
+        out = read_arp_table(timeout=2)
+        for line in out.splitlines():
+            if "b0-cb-d8-0a-a9-54" in line.lower():
+                parts = line.split()
+                if parts:
+                    cand = parts[0]
+                    try:
+                        with urllib.request.urlopen(f"http://{cand}/api/status", timeout=0.5) as r:
+                            if r.status == 200:
+                                DEVICE_IP = cand
+                                return cand
+                    except Exception:
+                        DEVICE_IP = cand
+                        return cand
 
     for ip in probe_list:
         try:
@@ -123,13 +120,22 @@ g_music_energy = 0.5
 g_ai_cortex = None
 
 GENRE_CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "genre_cache.json")
-g_genre_cache = {}
-try:
-    if os.path.exists(GENRE_CACHE_FILE):
-        with open(GENRE_CACHE_FILE, "r", encoding="utf-8") as _f:
-            g_genre_cache = json.load(_f)
-except Exception:
-    g_genre_cache = {}
+
+
+def load_genre_cache(cache_path=GENRE_CACHE_FILE):
+    """Load persistent genre cache dictionary, returning {} if missing or invalid."""
+    try:
+        if os.path.exists(cache_path):
+            with open(cache_path, "r", encoding="utf-8") as _f:
+                loaded = json.load(_f)
+                if isinstance(loaded, dict):
+                    return loaded
+    except Exception:
+        pass
+    return {}
+
+
+g_genre_cache = load_genre_cache()
 
 def save_genre_cache():
     try:
@@ -642,19 +648,7 @@ def get_weather():
             cw = data.get("current_weather", {})
             temp = float(cw.get("temperature", 0.0))
             wcode = int(cw.get("weathercode", 0))
-
-            desc = "CLEAR"
-            if wcode in (1, 2, 3):
-                desc = "CLOUDY"
-            elif wcode in (45, 48):
-                desc = "FOG"
-            elif wcode in (51, 53, 55, 61, 63, 65, 80, 81, 82):
-                desc = "RAIN"
-            elif wcode in (71, 73, 75, 77, 85, 86):
-                desc = "SNOW"
-            elif wcode >= 95:
-                desc = "STORM"
-
+            desc = map_wmo_weather_code(wcode)
             return {"city": city, "temp": temp, "weather": desc}
     except Exception:
         return {"city": "PC", "temp": 0.0, "weather": "ONLINE"}

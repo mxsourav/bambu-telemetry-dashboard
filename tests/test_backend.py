@@ -209,6 +209,23 @@ class BackendApiTestCase(unittest.TestCase):
                 self.assertEqual(resp.status_code, 200)
                 self.assertEqual(resp.json(), {"genre": "Pop", "vibe_style": 0, "source": "nim_llm"})
 
+            with patch.object(backend_main.requests, "post") as unused_post:
+                resp = self.client.post("/api/music/classify", json={"title": "   ", "artist": "  "})
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json(), {"genre": "Pop", "vibe_style": 0, "source": "default"})
+                unused_post.assert_not_called()
+
+    def test_ask_ai_non_finite_temperature_rejected(self):
+        from fastapi import HTTPException
+
+        with patch.object(backend_main, "NVIDIA_API_KEY", "test-key"):
+            with self.assertRaises(HTTPException) as ctx:
+                backend_main.ask_ai(backend_main.AskRequest(prompt="Hi", temperature=float("nan")))
+            self.assertEqual(ctx.exception.status_code, 400)
+
+        resp = self.client.get("/api/weather?lat=nan&lon=0")
+        self.assertIn(resp.status_code, (400, 422))
+
 
 if __name__ == "__main__":
     unittest.main()

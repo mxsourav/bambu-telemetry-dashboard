@@ -38,8 +38,20 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import requests
 from requests.adapters import HTTPAdapter
 
+try:
+    from net_utils import is_valid_port, normalize_target_ip as _normalize_target_ip, read_arp_table
+except ImportError:
+    from tools.net_utils import is_valid_port, normalize_target_ip as _normalize_target_ip, read_arp_table
+
 DEFAULT_HTTP_PORT = 8765
 DEFAULT_ESP_IP = "192.168.137.35"
+_SKIP_PROXY_HEADERS = {
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "access-control-allow-origin",
+    "access-control-allow-private-network",
+}
 
 
 def sanitize_display_text(text):
@@ -76,7 +88,9 @@ def get_user_idle_seconds():
         lii.cbSize = ctypes.sizeof(LASTINPUTINFO)
         if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(lii)):
             millis_since_boot = ctypes.windll.kernel32.GetTickCount()
-            return max(0.0, (millis_since_boot - lii.dwTime) / 1000.0)
+            # Mask to 32-bit unsigned difference to handle 49.7-day GetTickCount wraparound.
+            elapsed_ms = (millis_since_boot - lii.dwTime) & 0xFFFFFFFF
+            return max(0.0, elapsed_ms / 1000.0)
     except Exception:
         pass
     return 0.0
@@ -116,16 +130,6 @@ def load_config():
 
 
 CONFIG = load_config()
-
-
-def _normalize_target_ip(raw_ip):
-    """Strip URL scheme and trailing slashes from an ESP32 host/IP string."""
-    cleaned = (raw_ip or "").strip()
-    for prefix in ("http://", "https://"):
-        if cleaned.lower().startswith(prefix):
-            cleaned = cleaned[len(prefix):]
-            break
-    return cleaned.rstrip("/")
 
 
 class PetAICortex:
@@ -172,19 +176,13 @@ class PetAICortex:
     def discover_esp_ip(self):
         """Auto-discover ESP32 IP via ARP cache or default fallback."""
         candidates = ["192.168.137.35", "192.168.0.154", "192.168.137.171"]
-        try:
-            creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            arp = subprocess.check_output(
-                ["arp", "-a"], timeout=2, creationflags=creationflags
-            ).decode("utf-8", errors="ignore")
-            for line in arp.split("\n"):
-                if "b0-cb-d8-0a-a9-54" in line.lower() or "dynamic" in line.lower():
-                    parts = line.split()
-                    if len(parts) >= 1 and parts[0].startswith("192.168."):
-                        if parts[0] not in candidates:
-                            candidates.append(parts[0])
-        except Exception:
-            pass
+        arp = read_arp_table(timeout=2)
+        for line in arp.splitlines():
+            if "b0-cb-d8-0a-a9-54" in line.lower() or "dynamic" in line.lower():
+                parts = line.split()
+                if len(parts) >= 1 and parts[0].startswith("192.168."):
+                    if parts[0] not in candidates:
+                        candidates.append(parts[0])
 
         for ip in candidates:
             try:
@@ -203,7 +201,7 @@ class PetAICortex:
         t0 = time.time()
         # 1. Warm NVIDIA NIM reflex model
         try:
-            url = f"{self.cfg['nvidia_base_url']}/chat/completions"
+            url = f"{self.cfg['nvidia_base_url'].rstrip('/')}/chat/completions"
             payload = {
                 "model": self.cfg["primary_reflex_model"],
                 "messages": [{"role": "user", "content": "ping"}],
@@ -231,7 +229,7 @@ class PetAICortex:
             now = time.time()
             if now - self.last_interaction_time >= keep_interval:
                 try:
-                    url = f"{self.cfg['nvidia_base_url']}/chat/completions"
+                    url = f"{self.cfg['nvidia_base_url'].rstrip('/')}/chat/completions"
                     payload = {
                         "model": self.cfg["primary_reflex_model"],
                         "messages": [{"role": "user", "content": "pulse"}],
@@ -293,11 +291,11 @@ class PetAICortex:
             try:
                 t0 = time.time()
                 if provider == "nvidia":
-                    url = f"{self.cfg['nvidia_base_url']}/chat/completions"
+                    url = f"{self.cfg['nvidia_base_url'].rstrip('/')}/chat/completions"
                     key = self.cfg.get("nvidia_api_key", "")
                     max_tok = 220
                 else:
-                    url = f"{self.cfg['dahl_base_url']}/chat/completions"
+                    url = f"{self.cfg['dahl_base_url'].rstrip('/')}/chat/completions"
                     key = self.cfg.get("dahl_api_key", "")
                     max_tok = 400
 
@@ -547,7 +545,7 @@ class PetAICortex:
             try:
                 n_key = keys.get("nvidia_api_key") or self.cfg.get("nvidia_api_key", "")
                 n_model = keys.get("nvidia_model") or self.cfg.get("primary_reflex_model", "nvidia/nemotron-3.5-bolt-e4b")
-                n_base = keys.get("nvidia_base_url") or self.cfg.get("nvidia_base_url", "https://integrate.api.nvidia.com/v1")
+                n_base = (keys.get("nvidia_base_url") or self.cfg.get("nvidia_base_url", "https://integrate.api.nvidia.com/v1")).rstrip("/")
                 payload = json.dumps({
                     "model": n_model,
                     "messages": [{"role": "user", "content": "Ping"}],
@@ -584,7 +582,7 @@ class PetAICortex:
             try:
                 d_key = keys.get("dahl_api_key") or self.cfg.get("dahl_api_key", "")
                 d_model = keys.get("dahl_model") or self.cfg.get("dahl_flash_model", "zai-org/GLM-5.3-Flash")
-                d_base = keys.get("dahl_base_url") or self.cfg.get("dahl_base_url", "https://inference.dahl.global/v1")
+                d_base = (keys.get("dahl_base_url") or self.cfg.get("dahl_base_url", "https://inference.dahl.global/v1")).rstrip("/")
                 payload = json.dumps({
                     "model": d_model,
                     "messages": [{"role": "user", "content": "Ping"}],
@@ -655,10 +653,12 @@ class PetAICortex:
             "- Commercial upbeat -> \"Pop\""
         )
         # Multi-provider LLM pipeline: NVIDIA NIM fast reflex -> Dahl GLM fallback
+        nvidia_base = (self.cfg.get("nvidia_base_url") or DEFAULT_CONFIG["nvidia_base_url"]).rstrip("/")
+        dahl_base = (self.cfg.get("dahl_base_url") or DEFAULT_CONFIG["dahl_base_url"]).rstrip("/")
         providers = [
-            ("nvidia", f"{self.cfg.get('nvidia_base_url', 'https://integrate.api.nvidia.com/v1')}/chat/completions",
+            ("nvidia", f"{nvidia_base}/chat/completions",
              self.cfg.get("nvidia_api_key", ""), self.cfg.get("primary_reflex_model", "nvidia/nemotron-3.5-bolt-e4b")),
-            ("dahl", f"{self.cfg.get('dahl_base_url', 'https://api.dahl.global/v1')}/chat/completions",
+            ("dahl", f"{dahl_base}/chat/completions",
              self.cfg.get("dahl_api_key", ""), self.cfg.get("dahl_flash_model", "zai-org/GLM-5.3-Flash"))
         ]
 
@@ -734,10 +734,14 @@ class PetAICortex:
                     return {}
                 raw = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else ""
                 try:
-                    return json.loads(raw) if raw else {}
+                    parsed = json.loads(raw) if raw else {}
                 except json.JSONDecodeError:
                     self._write_json(400, {"error": "Invalid JSON payload"})
                     return None
+                if not isinstance(parsed, dict):
+                    self._write_json(400, {"error": "JSON payload must be an object"})
+                    return None
+                return parsed
 
             def _proxy_esp(self, method="GET", body=None, timeout=3.0):
                 subpath = self.path[5:]
@@ -753,7 +757,7 @@ class PetAICortex:
                         resp_body = resp.read()
                         self.send_response(resp.status)
                         for k, v in resp.headers.items():
-                            if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
+                            if k.lower() not in _SKIP_PROXY_HEADERS:
                                 self.send_header(k, v)
                         self.send_header("Access-Control-Allow-Origin", "*")
                         self.send_header("Access-Control-Allow-Private-Network", "true")
@@ -764,7 +768,7 @@ class PetAICortex:
                     resp_body = he.read()
                     self.send_response(he.code)
                     for k, v in he.headers.items():
-                        if k.lower() not in ["content-length", "transfer-encoding", "connection"]:
+                        if k.lower() not in _SKIP_PROXY_HEADERS:
                             self.send_header(k, v)
                     self.send_header("Access-Control-Allow-Origin", "*")
                     self.send_header("Access-Control-Allow-Private-Network", "true")
@@ -793,6 +797,7 @@ class PetAICortex:
                         self.send_header("Content-Type", "text/html; charset=utf-8")
                         self.send_header("Access-Control-Allow-Origin", "*")
                         self.send_header("Access-Control-Allow-Private-Network", "true")
+                        self.send_header("Content-Length", str(len(content)))
                         self.end_headers()
                         self.wfile.write(content)
                         return
@@ -812,15 +817,16 @@ class PetAICortex:
                         self.send_response(200)
                         self.send_header("Content-Type", ctype)
                         self.send_header("Access-Control-Allow-Origin", "*")
+                        self.send_header("Content-Length", str(len(content)))
                         self.end_headers()
                         self.wfile.write(content)
                         return
-                elif self.path.startswith("/esp/"):
+                elif clean_path.startswith("/esp/"):
                     # Localhost reverse-proxy to ESP32
                     self._proxy_esp(method="GET", timeout=3.0)
                     return
 
-                if self.path == "/api/ai/status" or self.path == "/api/device/ip":
+                if clean_path in ["/api/ai/status", "/api/device/ip"]:
                     self._write_json(200, {
                         "status": "online",
                         "warm": cortex.is_warm,
@@ -828,7 +834,7 @@ class PetAICortex:
                         "idle_seconds": int(get_user_idle_seconds()),
                         "user_away": cortex.user_is_away
                     })
-                elif self.path == "/api/ai/config":
+                elif clean_path == "/api/ai/config":
                     self._write_json(200, {
                         "nvidia_api_key": cortex.cfg.get("nvidia_api_key", ""),
                         "nvidia_base_url": cortex.cfg.get("nvidia_base_url", "https://integrate.api.nvidia.com/v1"),
@@ -845,7 +851,8 @@ class PetAICortex:
                     self.end_headers()
 
             def do_POST(self):
-                if self.path.startswith("/esp/"):
+                clean_path = self.path.split("?")[0]
+                if clean_path.startswith("/esp/"):
                     length = self._read_content_length()
                     if length is None:
                         return
@@ -853,19 +860,22 @@ class PetAICortex:
                     self._proxy_esp(method="POST", body=body, timeout=4.0)
                     return
 
-                if self.path == "/api/ai/ask":
+                if clean_path == "/api/ai/ask":
                     req = self._read_json_body()
                     if req is None:
                         return
+                    prompt = str(req.get("prompt", "")).strip()
+                    if not prompt:
+                        self._write_json(400, {"error": "Prompt must not be empty"})
+                        return
                     try:
-                        prompt = req.get("prompt", "")
                         ctx = req.get("context", None)
                         ai_out = cortex.generate_response(prompt, ctx, prefer_deep_cognition=True)
                         cortex.actuate(ai_out)
                         self._write_json(200, ai_out)
                     except Exception as e:
                         self._write_json(500, {"error": str(e)})
-                elif self.path == "/api/ai/config":
+                elif clean_path == "/api/ai/config":
                     data = self._read_json_body()
                     if data is None:
                         return
@@ -918,7 +928,7 @@ class PetAICortex:
                         self._write_json(200, {"status": "ok", "msg": "Config saved successfully"})
                     except Exception as e:
                         self._write_json(500, {"error": str(e)})
-                elif self.path == "/api/ai/test":
+                elif clean_path == "/api/ai/test":
                     req = self._read_json_body(default_empty=True)
                     if req is None:
                         return
@@ -1015,7 +1025,7 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    if not (1 <= args.port <= 65535):
+    if not is_valid_port(args.port):
         print(f"[ERROR] Port must be between 1 and 65535, got {args.port}.", file=sys.stderr)
         return 2
 

@@ -14,13 +14,17 @@ After this 1-minute setup:
 import argparse
 import base64
 import json
-import math
 import os
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+
+try:
+    from net_utils import is_positive_timeout, normalize_target_ip as _normalize_target_ip
+except ImportError:
+    from tools.net_utils import is_positive_timeout, normalize_target_ip as _normalize_target_ip
 
 CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID", "bc80d4154155425a939097ea6079c225")
 CLIENT_SECRET = os.environ.get("SPOTIFY_CLIENT_SECRET", "eb42da8944b74b64be17997b22b7ed42")
@@ -64,16 +68,6 @@ def build_parser():
         help=f"HTTP request timeout in seconds (default: {DEFAULT_TIMEOUT})",
     )
     return parser
-
-
-def _normalize_target_ip(raw_ip):
-    """Strip URL scheme and trailing slashes from a target host/IP string."""
-    cleaned = (raw_ip or "").strip()
-    for prefix in ("http://", "https://"):
-        if cleaned.lower().startswith(prefix):
-            cleaned = cleaned[len(prefix):]
-            break
-    return cleaned.rstrip("/")
 
 
 def build_auth_url(client_id=CLIENT_ID, redirect_uri=REDIRECT_URI, scopes=SCOPES):
@@ -174,7 +168,7 @@ def save_to_esp32(refresh_token, device_ip=DEFAULT_DEVICE_IP, timeout=5.0):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    if not math.isfinite(args.timeout) or args.timeout <= 0:
+    if not is_positive_timeout(args.timeout):
         print(f"[ERROR] Timeout must be positive, got {args.timeout}.", file=sys.stderr)
         return 2
 

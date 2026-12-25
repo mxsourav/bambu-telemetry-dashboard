@@ -1128,6 +1128,138 @@ class ToolsTestCase(unittest.TestCase):
         finally:
             admin_server.g_target_ip = orig_ip
 
+    def test_net_utils_normalization_arp_validation_and_wmo_mapping(self):
+        from tools import net_utils
+
+        self.assertEqual(net_utils.normalize_target_ip("  http://192.168.137.42/api/status  "), "192.168.137.42")
+        self.assertEqual(net_utils.normalize_target_ip("HTTPS://192.168.1.10:8080/"), "192.168.1.10:8080")
+        self.assertEqual(net_utils.normalize_target_ip("https:///"), "")
+
+        self.assertTrue(net_utils.is_valid_port(80))
+        self.assertFalse(net_utils.is_valid_port(True))
+        self.assertFalse(net_utils.is_valid_port(0))
+        self.assertFalse(net_utils.is_valid_port(70000))
+
+        self.assertTrue(net_utils.is_positive_timeout(1.5))
+        self.assertFalse(net_utils.is_positive_timeout(False))
+        self.assertFalse(net_utils.is_positive_timeout(float("nan")))
+        self.assertFalse(net_utils.is_positive_timeout(float("inf")))
+
+        arp_sample = (
+            "  192.168.137.35   b0-cb-d8-0a-a9-54   dynamic\n"
+            "  192.168.137.171  80-45-6b-33-57-14   dynamic\n"
+        )
+        self.assertEqual(net_utils.parse_arp_devices(arp_sample), ("192.168.137.35", "192.168.137.171"))
+        self.assertEqual(net_utils.map_wmo_weather_code(0), "CLEAR")
+        self.assertEqual(net_utils.map_wmo_weather_code(2), "CLOUDY")
+        self.assertEqual(net_utils.map_wmo_weather_code(48), "FOG")
+        self.assertEqual(net_utils.map_wmo_weather_code(63), "RAIN")
+        self.assertEqual(net_utils.map_wmo_weather_code(75), "SNOW")
+        self.assertEqual(net_utils.map_wmo_weather_code(95), "STORM")
+
+    def test_admin_server_deduplicates_cors_headers_and_guards_large_post(self):
+        import json
+        import threading
+        import http.client
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import admin_server
+
+        class _CorsUpstreamHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "max-age=60")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        class _QuietAdminHandler(admin_server.AdminRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+        upstream = HTTPServer(("127.0.0.1", 0), _CorsUpstreamHandler)
+        up_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+        up_thread.start()
+
+        orig_ip = admin_server.g_target_ip
+        admin_server.g_target_ip = f"127.0.0.1:{upstream.server_address[1]}"
+        srv = admin_server.ThreadedHTTPServer(("127.0.0.1", 0), _QuietAdminHandler)
+        srv_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        srv_thread.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=3.0)
+            conn.request("GET", "/esp/api/status")
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(len(resp.headers.get_all("Access-Control-Allow-Origin")), 1)
+            self.assertEqual(resp.getheader("Cache-Control"), "no-cache, no-store, must-revalidate")
+
+            huge_len = str(admin_server.MAX_PROXY_BODY_BYTES + 1)
+            conn.request("POST", "/esp/api/pet/mood", body=b"", headers={"Content-Length": huge_len})
+            r_big = conn.getresponse()
+            big_body = json.loads(r_big.read().decode("utf-8"))
+            self.assertEqual(r_big.status, 413)
+            self.assertIn("too large", big_body["error"])
+            conn.close()
+        finally:
+            admin_server.g_target_ip = orig_ip
+            srv.shutdown()
+            srv.server_close()
+            srv_thread.join(timeout=2.0)
+            upstream.shutdown()
+            upstream.server_close()
+            up_thread.join(timeout=2.0)
+
+    def test_pet_ai_cortex_http_query_string_and_payload_validation(self):
+        import io
+        import json
+        import http.client
+        from contextlib import redirect_stdout
+        from tools.pet_ai_cortex import PetAICortex
+
+        cortex = PetAICortex(esp_ip="127.0.0.1", prewarm=False)
+        with redirect_stdout(io.StringIO()):
+            srv = cortex.start_http_api(port=0)
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=3.0)
+
+            conn.request("GET", "/api/ai/status?ts=12345")
+            r_status = conn.getresponse()
+            self.assertEqual(r_status.status, 200)
+            self.assertEqual(json.loads(r_status.read().decode("utf-8"))["status"], "online")
+
+            conn.request("POST", "/api/ai/ask", body=b"[]", headers={"Content-Type": "application/json"})
+            r_non_obj = conn.getresponse()
+            self.assertEqual(r_non_obj.status, 400)
+            self.assertIn("must be an object", json.loads(r_non_obj.read().decode("utf-8"))["error"])
+
+            conn.request("POST", "/api/ai/ask", body=b'{"prompt": "   "}', headers={"Content-Type": "application/json"})
+            r_empty = conn.getresponse()
+            self.assertEqual(r_empty.status, 400)
+            self.assertIn("must not be empty", json.loads(r_empty.read().decode("utf-8"))["error"])
+            conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_spotify_desk_sync_load_genre_cache_handles_invalid_json(self):
+        from tools.spotify_desk_sync import load_genre_cache
+
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
+            tf.write('["not", "a", "dict"]')
+            bad_cache_path = tf.name
+        try:
+            self.assertEqual(load_genre_cache(bad_cache_path), {})
+        finally:
+            if os.path.exists(bad_cache_path):
+                os.unlink(bad_cache_path)
+
 
 if __name__ == "__main__":
     unittest.main()

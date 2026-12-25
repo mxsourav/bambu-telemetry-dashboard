@@ -15,6 +15,7 @@ Captures Windows desktop loopback audio (WASAPI) and performs real-time:
   6. Live streaming to ESP32 Desk Pet (/api/spotify/now and /api/pc/stats)
 """
 
+from collections import Counter, deque
 import argparse
 import os
 import sys
@@ -27,6 +28,11 @@ import subprocess
 import warnings
 import urllib.request
 import urllib.error
+
+try:
+    from net_utils import normalize_target_ip as _normalize_target_ip, read_arp_table
+except ImportError:
+    from tools.net_utils import normalize_target_ip as _normalize_target_ip, read_arp_table
 
 # Suppress audio driver discontinuity warnings
 warnings.filterwarnings("ignore")
@@ -86,8 +92,9 @@ class BeatPatternAnalyzer:
         self.last_active_time = time.time()
 
         # Genre stability voting (last N classifications)
-        self.genre_votes = []
         self.max_votes = 10
+        self.genre_votes = deque(maxlen=self.max_votes)
+        self._window = np.hanning(BLOCK_SIZE).astype(np.float32)
 
         # Frequency bin indices for 2048 FFT at 44100 Hz (~21.53 Hz per bin)
         freq_per_bin = SAMPLE_RATE / BLOCK_SIZE
@@ -104,19 +111,13 @@ class BeatPatternAnalyzer:
     def discover_esp_ip(self):
         """Find the ESP32 IP via ARP cache and quick probing."""
         candidates = ["192.168.137.35", "192.168.0.154", "192.168.137.171"]
-        try:
-            creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            arp = subprocess.check_output(
-                ["arp", "-a"], timeout=2, creationflags=creationflags
-            ).decode("utf-8", errors="ignore")
-            for line in arp.split("\n"):
-                if "b0-cb-d8-0a-a9-54" in line.lower() or "dynamic" in line.lower():
-                    parts = line.split()
-                    if len(parts) >= 1 and parts[0].startswith("192.168."):
-                        if parts[0] not in candidates:
-                            candidates.append(parts[0])
-        except Exception:
-            pass
+        arp = read_arp_table(timeout=2)
+        for line in arp.splitlines():
+            if "b0-cb-d8-0a-a9-54" in line.lower() or "dynamic" in line.lower():
+                parts = line.split()
+                if len(parts) >= 1 and parts[0].startswith("192.168."):
+                    if parts[0] not in candidates:
+                        candidates.append(parts[0])
 
         for ip in candidates:
             try:
@@ -154,7 +155,8 @@ class BeatPatternAnalyzer:
         rms = float(np.sqrt(np.mean(mono_samples**2)))
 
         # 2. Compute Real FFT with Hanning window
-        windowed = mono_samples * np.hanning(n)
+        window = self._window if n == BLOCK_SIZE else np.hanning(n)
+        windowed = mono_samples * window
         fft_data = np.abs(np.fft.rfft(windowed))
 
         # 3. Extract 5 frequency band energies
@@ -315,11 +317,8 @@ class BeatPatternAnalyzer:
 
         # Vote smoothing (last N votes)
         self.genre_votes.append(vote)
-        if len(self.genre_votes) > self.max_votes:
-            self.genre_votes.pop(0)
 
         # Majority vote on genre
-        from collections import Counter
         genres = [v[0] for v in self.genre_votes]
         top_genre = Counter(genres).most_common(1)[0][0]
 
@@ -468,16 +467,6 @@ def build_parser():
         help="Print resolved analyzer configuration as JSON and exit.",
     )
     return parser
-
-
-def _normalize_target_ip(raw_ip):
-    """Strip scheme and trailing slashes from a target host/IP string."""
-    cleaned = raw_ip.strip()
-    for prefix in ("http://", "https://"):
-        if cleaned.lower().startswith(prefix):
-            cleaned = cleaned[len(prefix):]
-            break
-    return cleaned.rstrip("/")
 
 
 def main(argv=None):

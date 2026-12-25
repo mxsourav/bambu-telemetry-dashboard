@@ -5,12 +5,24 @@ Test utility to push 160x128 16-bit RGB565 raw image buffers to the ESP32 /api/d
 Supports solid test colors, RGB565 gradient test patterns, and --dry-run validation.
 """
 
-import math
 import os
 import sys
 import argparse
 import urllib.request
 import urllib.error
+
+try:
+    from net_utils import (
+        is_positive_timeout,
+        is_valid_port,
+        normalize_target_ip as _normalize_target_ip,
+    )
+except ImportError:
+    from tools.net_utils import (
+        is_positive_timeout,
+        is_valid_port,
+        normalize_target_ip as _normalize_target_ip,
+    )
 
 DEFAULT_IP = os.environ.get("ESP32_IP", "192.168.137.35")
 DEFAULT_PORT = 80
@@ -75,23 +87,13 @@ def build_multipart_payload(pixel_bytes, boundary=DEFAULT_BOUNDARY):
     return bytes(body), boundary
 
 
-def _normalize_target_ip(raw_ip):
-    """Strip URL scheme and trailing slashes from a target host/IP string."""
-    cleaned = (raw_ip or "").strip()
-    for prefix in ("http://", "https://"):
-        if cleaned.lower().startswith(prefix):
-            cleaned = cleaned[len(prefix):]
-            break
-    return cleaned.rstrip("/")
-
-
 def push_image(ip=DEFAULT_IP, port=DEFAULT_PORT, color="gradient", timeout=5.0, dry_run=False):
     normalized_ip = _normalize_target_ip(ip)
     if not normalized_ip:
         raise ValueError("Target IP address must be non-empty")
-    if not (1 <= port <= 65535):
+    if not is_valid_port(port):
         raise ValueError(f"Port must be between 1 and 65535, got {port}")
-    if not math.isfinite(timeout) or timeout <= 0:
+    if not is_positive_timeout(timeout):
         raise ValueError(f"Timeout must be a positive finite number, got {timeout}")
 
     pixels = create_rgb565_buffer(color=color)

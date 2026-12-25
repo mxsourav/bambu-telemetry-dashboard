@@ -5,6 +5,7 @@ Provides 24/7 cloud AI intelligence, genre classification, and Spotify token exc
 import os
 import re
 import json
+import math
 import requests
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -59,6 +60,8 @@ def classify_music_genre(req: ClassifyRequest):
     """Classifies music genre using fast sub-second NVIDIA NIM inference."""
     title = req.title.strip()
     artist = (req.artist or "").strip()
+    if not title and not artist:
+        return {"genre": "Pop", "vibe_style": 0, "source": "default"}
     combined = f"{artist} {title}".lower()
 
     # Rule-based fast pass (0ms)
@@ -100,7 +103,7 @@ def classify_music_genre(req: ClassifyRequest):
     )
 
     try:
-        url = f"{NVIDIA_BASE_URL}/chat/completions"
+        url = f"{NVIDIA_BASE_URL.rstrip('/')}/chat/completions"
         headers = {"Authorization": f"Bearer {NVIDIA_API_KEY}", "Content-Type": "application/json"}
         payload = {
             "model": PRIMARY_MODEL,
@@ -132,7 +135,7 @@ def ask_ai(req: AskRequest):
         raise HTTPException(status_code=400, detail="Prompt must not be empty")
 
     temperature = 0.2 if req.temperature is None else req.temperature
-    if not (0.0 <= temperature <= 2.0):
+    if not math.isfinite(temperature) or not (0.0 <= temperature <= 2.0):
         raise HTTPException(status_code=400, detail="Temperature must be between 0.0 and 2.0")
 
     if not NVIDIA_API_KEY:
@@ -144,7 +147,7 @@ def ask_ai(req: AskRequest):
         {"role": "user", "content": prompt}
     ]
     try:
-        url = f"{NVIDIA_BASE_URL}/chat/completions"
+        url = f"{NVIDIA_BASE_URL.rstrip('/')}/chat/completions"
         headers = {"Authorization": f"Bearer {NVIDIA_API_KEY}", "Content-Type": "application/json"}
         payload = {
             "model": PRIMARY_MODEL,
@@ -165,6 +168,21 @@ def ask_ai(req: AskRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+def map_wmo_weather_code(wcode: int) -> str:
+    """Map an Open-Meteo WMO weather code to a concise display weather label."""
+    if wcode in (1, 2, 3):
+        return "CLOUDY"
+    if wcode in (45, 48):
+        return "FOG"
+    if wcode in (51, 53, 55, 61, 63, 65, 80, 81, 82):
+        return "RAIN"
+    if wcode in (71, 73, 75, 77, 85, 86):
+        return "SNOW"
+    if wcode >= 95:
+        return "STORM"
+    return "CLEAR"
+
+
 @app.get("/api/weather")
 def get_weather(
     lat: Optional[float] = Query(default=None, ge=-90.0, le=90.0),
@@ -177,6 +195,8 @@ def get_weather(
 
     target_lat = lat if lat is not None else 28.6139
     target_lon = lon if lon is not None else 77.2090
+    if not (math.isfinite(target_lat) and math.isfinite(target_lon)):
+        raise HTTPException(status_code=400, detail="lat and lon must be finite numbers")
     target_city = city or "Delhi"
 
     try:
@@ -187,18 +207,7 @@ def get_weather(
             cw = data.get("current_weather", {})
             temp = float(cw.get("temperature", 0.0))
             wcode = int(cw.get("weathercode", 0))
-
-            desc = "CLEAR"
-            if wcode in (1, 2, 3):
-                desc = "CLOUDY"
-            elif wcode in (45, 48):
-                desc = "FOG"
-            elif wcode in (51, 53, 55, 61, 63, 65, 80, 81, 82):
-                desc = "RAIN"
-            elif wcode in (71, 73, 75, 77, 85, 86):
-                desc = "SNOW"
-            elif wcode >= 95:
-                desc = "STORM"
+            desc = map_wmo_weather_code(wcode)
 
             return {
                 "city": target_city,
