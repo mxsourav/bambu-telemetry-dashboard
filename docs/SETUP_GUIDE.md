@@ -259,7 +259,7 @@ pip install -r requirements-dev.txt
 ```
 
 ### Running the Test Suite
-Run the full test suite (60 unit tests: 15 backend + 45 tools) and asset verification checks:
+Run the full test suite (68 unit tests: 16 backend + 52 tools) and asset verification checks:
 ```bash
 python run_tests.py
 ```
@@ -281,21 +281,22 @@ python -m unittest discover tests -v
    - `GET /`: Verifies root welcome response and service descriptor.
    - `GET /api/status`: Validates service availability, version string, and health metrics.
    - `POST /api/music/classify`: Ensures heuristic and mocked LLM genre classification map acoustic features to valid companion dance styles (EDM, Hip-Hop/Drill, Rock/Metal, Lo-Fi, Ballad, and Pop) and normalize unknown LLM labels to `Pop`.
-   - `POST /api/ai/ask`: Validates payload schema, non-empty prompt and `0.0–2.0` temperature checks, mocked completion responses, malformed upstream `502` handling, and upstream HTTP status preservation.
+   - `POST /api/ai/ask`: Validates payload schema, non-empty prompt and finite `0.0–2.0` temperature checks, mocked completion responses, malformed upstream `502` handling, and upstream HTTP status preservation.
    - `GET /api/weather`: Validates default/custom coordinate weather responses, `lat`/`lon` bounds and paired-parameter checks, WMO code mapping, and Open-Meteo fallback handling.
 
 2. **Developer Tools & Firmware Assets (`tests/test_tools.py`)**:
    - `run_tests.py`: Verifies `--list` test discovery and `--filter` (`-k`) name matching.
-   - `tools/admin_server.py`: Checks default and custom CLI arguments (`--port`, `--ip`, `--no-browser`), port range validation (`1–65535`), ESP32 IP probe fallback, `/api/device/ip` PNA headers, `/esp/*` upstream HTTP error preservation & 502 unreachable handling, and malformed `Content-Length` 400 guards.
+   - `tools/net_utils.py`: Verifies shared host/IP normalization, TCP/UDP port (`1–65535`) and finite positive timeout validators, silent ARP device parsing, and Open-Meteo WMO weather code mapping.
+   - `tools/admin_server.py`: Checks default and custom CLI arguments (`--port`, `--ip`, `--candidates`, `--no-browser`), port range validation (`1–65535`), ESP32 IP probe fallback, `/api/device/ip` PNA headers, CORS header deduplication, `16 MiB` POST body limit (`413`), `/esp/*` upstream HTTP error preservation & 502 unreachable handling, and malformed `Content-Length` 400 guards.
    - `tools/audio_beat_analyzer.py`: Verifies audio sampling constants, CLI flags (`--ip`, `--no-standalone`, `--no-dashboard`, `--check-config`), IP normalization/validation, DSP frame energy/silence tracking, and tempo/genre estimation.
    - `tools/build_web_ui_header.py`: Verifies `--check`, `--dry-run`, and `-i`/`-o` CLI execution, ensuring `src/web_ui.h` stays synchronized with `web/index.html`.
    - `tools/create_delta_icons.py`: Validates isolated RGB icon generation and `--output-dir` (`-o`) CLI execution.
    - `tools/gen_pwa_header.py`: Verifies byte conversion, `--dry-run`, `--check` synchronization against `src/pwa_assets.h`, manifest JSON object schema validation, missing-file error exit codes, and header format for PWA icons.
-   - `tools/pet_ai_cortex.py`: Verifies CLI flags (`--ip`, `--port` `1–65535`, `--ask`, `--no-prewarm`, `--check-config`), TFT display ASCII/emoji sanitization, JSON extraction, HTTP JSON/`Content-Length` 400 guards, `/esp/*` proxy error forwarding, offline reflex and genre classification, and sanitized `--check-config` JSON output.
+   - `tools/pet_ai_cortex.py`: Verifies CLI flags (`--ip`, `--port` `1–65535`, `--ask`, `--no-prewarm`, `--check-config`), TFT display ASCII/emoji sanitization, JSON extraction, `dict` JSON / `Content-Length` / non-empty `prompt` 400 guards, `Content-Length` static headers, `/esp/*` proxy error forwarding, query-string routing, offline reflex and genre classification, and sanitized `--check-config` JSON output.
    - `tools/render_doc_images.py`: Tests documentation visual rendering into temporary output directories, repo-relative default `OUT_DIR`, and `--out-dir` / `--only` CLI flags.
    - `tools/setup_vercel_pna.py`: Verifies PNA URL pattern generation, IP scheme/slash normalization, CLI flags (`--ip`, `--dry-run`, `--skip-ping`), empty-IP exit code validation, and registry-safe dry-run behavior.
    - `tools/spotify_auth.py`: Verifies OAuth CLI flags (`--ip`, `--redirect-uri`, `--code`, `--url-only`, `--timeout` positive validation), authorization URL construction, HTTP error reporting, and redirect/raw code extraction.
-   - `tools/spotify_desk_sync.py`: Verifies CLI flags (`--ip`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify`, `--check-config`), track metadata cleanup, genre/LED mapping, media line parsing, and 160x128 smart album art fitting.
+   - `tools/spotify_desk_sync.py`: Verifies CLI flags (`--ip`, `--no-audio`, `--no-ai`, `--no-telemetry`, `--classify`, `--check-config`), track metadata cleanup, genre/LED mapping, invalid `genre_cache.json` fallback, media line parsing, and 160x128 smart album art fitting.
    - `tools/talk_to_pet.py`: Checks CLI argument parser defaults, positive `--timeout` and `http(s)://` `--url` validation, and custom `--json` / `--no-fallback` endpoint error handling.
    - `tools/test_push_image.py`: Tests RGB565 big-endian buffer generation, ASCII multipart boundary validation, CLI flags (`--ip`, `--port`, `--color`, `--timeout`, `--dry-run`), IP normalization, positive finite timeout checks, and OTA display payload construction.
    - `tools/update_web_ui.py`: Verifies idempotent PWA/SVG HTML transformations, `--dry-run` previews, and optional `--rebuild-header` synchronization of `src/web_ui.h`.
