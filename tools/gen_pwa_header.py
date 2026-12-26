@@ -54,6 +54,10 @@ def generate_pwa_header(web_dir=DEFAULT_WEB_DIR, output_path=DEFAULT_OUTPUT, dry
     with open(icon_svg_path, "r", encoding="utf-8") as f:
         icon_svg = f.read()
 
+    for label, text in (("manifest.json", manifest), ("sw.js", sw), ("icon.svg", icon_svg)):
+        if ")rawliteral\"" in text:
+            raise ValueError(f"Asset {label} contains reserved C++ rawliteral delimiter")
+
     with open(icon192_path, "rb") as f:
         icon192 = f.read()
 

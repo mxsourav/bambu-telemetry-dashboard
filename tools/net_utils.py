@@ -26,8 +26,9 @@ def normalize_target_ip(raw_ip):
         if cleaned.lower().startswith(prefix):
             cleaned = cleaned[len(prefix):]
             break
-    # Drop any accidental path suffix such as /api/status or trailing '/'
-    cleaned = cleaned.split("/", 1)[0]
+    # Drop any accidental path, query, or fragment suffix such as /api/status, ?x=1, or trailing '/'
+    for sep in ("/", "?", "#"):
+        cleaned = cleaned.split(sep, 1)[0]
     return cleaned.strip()
 
 
@@ -60,9 +61,10 @@ def parse_arp_devices(arp_output):
 
 def read_arp_table(timeout=2):
     """Silently invoke `arp -a` and return decoded stdout, or '' on failure."""
+    safe_timeout = timeout if is_positive_timeout(timeout) else 2
     try:
         creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        raw = subprocess.check_output(["arp", "-a"], timeout=timeout, creationflags=creationflags)
+        raw = subprocess.check_output(["arp", "-a"], timeout=safe_timeout, creationflags=creationflags)
         return raw.decode("latin1", errors="ignore")
     except Exception:
         return ""

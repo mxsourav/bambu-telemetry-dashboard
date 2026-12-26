@@ -1133,6 +1133,7 @@ class ToolsTestCase(unittest.TestCase):
 
         self.assertEqual(net_utils.normalize_target_ip("  http://192.168.137.42/api/status  "), "192.168.137.42")
         self.assertEqual(net_utils.normalize_target_ip("HTTPS://192.168.1.10:8080/"), "192.168.1.10:8080")
+        self.assertEqual(net_utils.normalize_target_ip("http://192.168.1.10?foo=bar#frag"), "192.168.1.10")
         self.assertEqual(net_utils.normalize_target_ip("https:///"), "")
 
         self.assertTrue(net_utils.is_valid_port(80))
@@ -1259,6 +1260,31 @@ class ToolsTestCase(unittest.TestCase):
         finally:
             if os.path.exists(bad_cache_path):
                 os.unlink(bad_cache_path)
+
+    def test_gen_pwa_header_rejects_rawliteral_delimiter(self):
+        import io
+        import shutil
+        from contextlib import redirect_stderr
+        from tools import gen_pwa_header
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for name in ("manifest.json", "icon.svg", "icon-192.png", "icon-512.png"):
+                shutil.copy(os.path.join(gen_pwa_header.DEFAULT_WEB_DIR, name), tmpdir)
+            with open(os.path.join(tmpdir, "sw.js"), "w", encoding="utf-8") as sf:
+                sf.write('const bad = ")rawliteral"";')
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                rc = gen_pwa_header.main(["--web-dir", tmpdir, "--dry-run"])
+            self.assertEqual(rc, 2)
+            self.assertIn("rawliteral delimiter", err_buf.getvalue())
+
+    def test_net_utils_read_arp_table_sanitizes_invalid_timeout(self):
+        from unittest.mock import patch
+        from tools import net_utils
+
+        with patch("subprocess.check_output", return_value=b"") as arp_mock:
+            net_utils.read_arp_table(timeout=float("nan"))
+        self.assertEqual(arp_mock.call_args.kwargs.get("timeout"), 2)
 
 
 if __name__ == "__main__":

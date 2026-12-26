@@ -259,7 +259,7 @@ pip install -r requirements-dev.txt
 ```
 
 ### Running the Test Suite
-Run the full test suite (68 unit tests: 16 backend + 52 tools) and asset verification checks:
+Run the full test suite (70 unit tests: 16 backend + 54 tools) and asset verification checks:
 ```bash
 python run_tests.py
 ```
