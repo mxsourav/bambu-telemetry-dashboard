@@ -1286,6 +1286,25 @@ class ToolsTestCase(unittest.TestCase):
             net_utils.read_arp_table(timeout=float("nan"))
         self.assertEqual(arp_mock.call_args.kwargs.get("timeout"), 2)
 
+    def test_net_utils_map_wmo_weather_code_rejects_non_int(self):
+        from tools import net_utils
+
+        for bad_code in (None, True, False, "95", 63.0):
+            self.assertEqual(net_utils.map_wmo_weather_code(bad_code), "CLEAR")
+
+    def test_build_web_ui_header_rejects_empty_html(self):
+        import tempfile
+        from tools import build_web_ui_header
+
+        with tempfile.TemporaryDirectory() as tmp:
+            empty_html = os.path.join(tmp, "empty.html")
+            out_h = os.path.join(tmp, "web_ui.h")
+            with open(empty_html, "w", encoding="utf-8") as f:
+                f.write("   \n\t ")
+            with self.assertRaises(ValueError):
+                build_web_ui_header.build_web_ui_header(empty_html, out_h, dry_run=True)
+            self.assertEqual(build_web_ui_header.main(["--input", empty_html, "--output", out_h, "--dry-run"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

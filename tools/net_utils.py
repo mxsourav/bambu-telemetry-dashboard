@@ -20,7 +20,7 @@ WMO_SNOW_CODES = {71, 73, 75, 77, 85, 86}
 
 
 def normalize_target_ip(raw_ip):
-    """Strip whitespace, http(s) scheme, and any path/trailing slashes from host/IP."""
+    """Strip whitespace, http(s) scheme, and any path/query/fragment suffixes from host/IP."""
     cleaned = (raw_ip or "").strip()
     for prefix in ("http://", "https://"):
         if cleaned.lower().startswith(prefix):
@@ -77,6 +77,8 @@ def discover_devices_from_arp(timeout=2):
 
 def map_wmo_weather_code(wcode):
     """Map an Open-Meteo WMO weather code integer to a concise display label."""
+    if not isinstance(wcode, int) or isinstance(wcode, bool):
+        return "CLEAR"
     if wcode in (1, 2, 3):
         return "CLOUDY"
     if wcode in WMO_FOG_CODES:

@@ -22,6 +22,9 @@ def build_web_ui_header(input_path=DEFAULT_INPUT, output_path=DEFAULT_OUTPUT, ch
     with open(input_path, "rb") as f:
         raw_html = f.read()
 
+    if not raw_html.strip():
+        raise ValueError(f"Input HTML file is empty: {input_path}")
+
     # Gzip compress with max compression and fixed mtime
     gz_data = gzip.compress(raw_html, compresslevel=9, mtime=0)
 
@@ -89,7 +92,7 @@ def main(argv=None):
             check_only=args.check,
             dry_run=args.dry_run,
         )
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 1
     if args.check and not success:
