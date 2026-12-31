@@ -259,7 +259,7 @@ pip install -r requirements-dev.txt
 ```
 
 ### Running the Test Suite
-Run the full test suite (72 unit tests: 16 backend + 56 tools) and asset verification checks:
+Run the full test suite (74 unit tests: 16 backend + 58 tools) and asset verification checks:
 ```bash
 python run_tests.py
 ```
@@ -290,8 +290,8 @@ python -m unittest discover tests -v
    - `tools/admin_server.py`: Checks default and custom CLI arguments (`--port`, `--ip`, `--candidates`, `--no-browser`), port range validation (`1–65535`), ESP32 IP probe fallback, `/api/device/ip` PNA headers, CORS header deduplication, `16 MiB` POST body limit (`413`), `/esp/*` upstream HTTP error preservation & 502 unreachable handling, and malformed `Content-Length` 400 guards.
    - `tools/audio_beat_analyzer.py`: Verifies audio sampling constants, CLI flags (`--ip`, `--no-standalone`, `--no-dashboard`, `--check-config`), IP normalization/validation, DSP frame energy/silence tracking, and tempo/genre estimation.
    - `tools/build_web_ui_header.py`: Verifies `--check`, `--dry-run`, empty-HTML rejection, and `-i`/`-o` CLI execution, ensuring `src/web_ui.h` stays synchronized with `web/index.html`.
-   - `tools/create_delta_icons.py`: Validates isolated RGB icon generation and `--output-dir` (`-o`) CLI execution.
-   - `tools/gen_pwa_header.py`: Verifies byte conversion, `--dry-run`, `--check` synchronization against `src/pwa_assets.h`, manifest JSON object schema validation, missing-file error exit codes, and header format for PWA icons.
+   - `tools/create_delta_icons.py`: Validates isolated RGB icon generation, empty `--output-dir` rejection, and `--output-dir` (`-o`) CLI execution.
+   - `tools/gen_pwa_header.py`: Verifies byte conversion, `--dry-run`, `--check` synchronization against `src/pwa_assets.h`, manifest JSON object schema validation, PNG signature validation, missing-file error exit codes, and header format for PWA icons.
    - `tools/pet_ai_cortex.py`: Verifies CLI flags (`--ip`, `--port` `1–65535`, `--ask`, `--no-prewarm`, `--check-config`), TFT display ASCII/emoji sanitization, JSON extraction, `dict` JSON / `Content-Length` / non-empty `prompt` 400 guards, `Content-Length` static headers, `/esp/*` proxy error forwarding, query-string routing, offline reflex and genre classification, and sanitized `--check-config` JSON output.
    - `tools/render_doc_images.py`: Tests documentation visual rendering into temporary output directories, repo-relative default `OUT_DIR`, and `--out-dir` / `--only` CLI flags.
    - `tools/setup_vercel_pna.py`: Verifies PNA URL pattern generation, IP scheme/slash normalization, CLI flags (`--ip`, `--dry-run`, `--skip-ping`), empty-IP exit code validation, and registry-safe dry-run behavior.
