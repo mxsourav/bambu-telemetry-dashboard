@@ -45,6 +45,7 @@ except ImportError:
 
 DEFAULT_HTTP_PORT = 8765
 DEFAULT_ESP_IP = "192.168.137.35"
+MAX_HTTP_BODY_BYTES = 16 * 1024 * 1024
 _SKIP_PROXY_HEADERS = {
     "content-length",
     "transfer-encoding",
@@ -723,6 +724,9 @@ class PetAICortex:
                     return None
                 if length < 0:
                     self._write_json(400, {"error": "Negative Content-Length header"})
+                    return None
+                if length > MAX_HTTP_BODY_BYTES:
+                    self._write_json(413, {"error": "Request payload too large"})
                     return None
                 return length
 

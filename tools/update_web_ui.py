@@ -211,6 +211,9 @@ def update_web_ui(
     with open(html_path, "r", encoding="utf-8") as f:
         original = f.read()
 
+    if not original.strip():
+        raise ValueError(f"Web UI HTML file is empty: {html_path}")
+
     updated = transform_web_ui_html(original)
     changed = updated != original
 
@@ -248,7 +251,7 @@ def main(argv=None):
             rebuild_header=args.rebuild_header,
             dry_run=args.dry_run,
         )
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 1
     return 0

@@ -59,7 +59,8 @@ SILENCE_HOLD_SEC = 1.8       # Require silence for 1.8s before going idle
 
 class BeatPatternAnalyzer:
     def __init__(self, esp_ip=None, standalone=False):
-        self.esp_ip = esp_ip
+        normalized_ip = _normalize_target_ip(esp_ip) if esp_ip else ""
+        self.esp_ip = normalized_ip or None
         self.standalone = standalone
         self.running = False
         self.lock = threading.Lock()

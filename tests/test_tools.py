@@ -1332,6 +1332,69 @@ class ToolsTestCase(unittest.TestCase):
             create_delta_icons.generate_icons("   ")
         self.assertEqual(create_delta_icons.main(["--output-dir", "   "]), 1)
 
+    def test_pet_ai_cortex_guards_oversized_post(self):
+        import io
+        import json
+        import http.client
+        from contextlib import redirect_stdout
+        from tools import pet_ai_cortex
+
+        cortex = pet_ai_cortex.PetAICortex(esp_ip="127.0.0.1", prewarm=False)
+        with redirect_stdout(io.StringIO()):
+            srv = cortex.start_http_api(port=0)
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=3.0)
+            huge_len = str(pet_ai_cortex.MAX_HTTP_BODY_BYTES + 1)
+            for path in ("/api/ai/ask", "/esp/api/status"):
+                conn.request("POST", path, body=b"", headers={"Content-Length": huge_len})
+                resp = conn.getresponse()
+                body = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 413)
+                self.assertIn("too large", body["error"])
+            conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_audio_beat_analyzer_normalizes_direct_esp_ip(self):
+        from tools.audio_beat_analyzer import BeatPatternAnalyzer
+
+        analyzer = BeatPatternAnalyzer(esp_ip="http://192.168.1.50/api/status", standalone=False)
+        self.assertEqual(analyzer.esp_ip, "192.168.1.50")
+
+        blank = BeatPatternAnalyzer(esp_ip="   ", standalone=False)
+        self.assertIsNone(blank.esp_ip)
+
+    def test_render_doc_images_rejects_empty_out_dir(self):
+        import io
+        from contextlib import redirect_stderr
+        from tools import render_doc_images
+
+        with self.assertRaises(ValueError):
+            render_doc_images.render_all("   ")
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            rc = render_doc_images.main(["--out-dir", "   "])
+        self.assertEqual(rc, 1)
+        self.assertIn("Output directory must not be empty", err_buf.getvalue())
+
+    def test_update_web_ui_rejects_empty_html(self):
+        import io
+        from contextlib import redirect_stderr
+        from tools import update_web_ui
+
+        with tempfile.TemporaryDirectory() as tmp:
+            empty_html = os.path.join(tmp, "empty.html")
+            with open(empty_html, "w", encoding="utf-8") as f:
+                f.write("   \n\t ")
+            with self.assertRaises(ValueError):
+                update_web_ui.update_web_ui(html_path=empty_html, dry_run=True)
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                rc = update_web_ui.main(["--input", empty_html, "--dry-run"])
+            self.assertEqual(rc, 1)
+            self.assertIn("HTML file is empty", err_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

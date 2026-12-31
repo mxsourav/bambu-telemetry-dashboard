@@ -50,10 +50,21 @@ COL_WHITE   = (255, 255, 255)
 COL_MUTED   = (156, 163, 175)
 
 
+def _resolve_out_dir(out_dir=None):
+    """Validate and create the output directory for documentation visuals."""
+    if out_dir is None:
+        target_dir = OUT_DIR
+    else:
+        target_dir = str(out_dir).strip()
+        if not target_dir:
+            raise ValueError("Output directory must not be empty")
+    os.makedirs(target_dir, exist_ok=True)
+    return target_dir
+
+
 def render_bambu_telemetry(out_dir=None):
     """Generates clean, authentic Bambu Lab P1P telemetry dashboard."""
-    target_dir = out_dir or OUT_DIR
-    os.makedirs(target_dir, exist_ok=True)
+    target_dir = _resolve_out_dir(out_dir)
     im = Image.new("RGB", (320, 256), COL_DARK_BG)
     d = ImageDraw.Draw(im)
 
@@ -110,8 +121,7 @@ def render_bambu_telemetry(out_dir=None):
 
 def render_desk_pet_crying(out_dir=None):
     """Generates authentic Breakup Phase / Crying Pet face with anime tears and booze bottle."""
-    target_dir = out_dir or OUT_DIR
-    os.makedirs(target_dir, exist_ok=True)
+    target_dir = _resolve_out_dir(out_dir)
     # Crystal anime blue background
     im = Image.new("RGB", (320, 256), (184, 213, 250))
     d = ImageDraw.Draw(im)
@@ -174,8 +184,7 @@ def render_desk_pet_crying(out_dir=None):
 
 def render_desk_pet_dancing(out_dir=None):
     """Generates authentic Dancing Pet face with attitude swagger tilt and rhythm groove."""
-    target_dir = out_dir or OUT_DIR
-    os.makedirs(target_dir, exist_ok=True)
+    target_dir = _resolve_out_dir(out_dir)
     im = Image.new("RGB", (320, 256), (255, 255, 255))
     d = ImageDraw.Draw(im)
 
@@ -212,8 +221,7 @@ def render_desk_pet_dancing(out_dir=None):
 
 def render_desk_pet_neutral(out_dir=None):
     """Generates authentic Neutral living squircle eyes."""
-    target_dir = out_dir or OUT_DIR
-    os.makedirs(target_dir, exist_ok=True)
+    target_dir = _resolve_out_dir(out_dir)
     im = Image.new("RGB", (320, 256), (255, 255, 255))
     d = ImageDraw.Draw(im)
 
@@ -243,8 +251,7 @@ def render_desk_pet_neutral(out_dir=None):
 
 def render_desk_pet_angry(out_dir=None):
     """Generates authentic Warning / Rage crimson state."""
-    target_dir = out_dir or OUT_DIR
-    os.makedirs(target_dir, exist_ok=True)
+    target_dir = _resolve_out_dir(out_dir)
     im = Image.new("RGB", (320, 256), (248, 113, 113))
     d = ImageDraw.Draw(im)
 
@@ -277,8 +284,7 @@ def render_desk_pet_angry(out_dir=None):
 
 def render_desk_pet_calm(out_dir=None):
     """Generates authentic Calm / Sleep state with sleeping curved crescents."""
-    target_dir = out_dir or OUT_DIR
-    os.makedirs(target_dir, exist_ok=True)
+    target_dir = _resolve_out_dir(out_dir)
     im = Image.new("RGB", (320, 256), (255, 255, 255))
     d = ImageDraw.Draw(im)
 
@@ -300,8 +306,7 @@ def render_desk_pet_calm(out_dir=None):
 
 def render_pc_hud(out_dir=None):
     """Generates authentic PC Hardware HUD."""
-    target_dir = out_dir or OUT_DIR
-    os.makedirs(target_dir, exist_ok=True)
+    target_dir = _resolve_out_dir(out_dir)
     im = Image.new("RGB", (320, 256), COL_DARK_BG)
     d = ImageDraw.Draw(im)
 
@@ -349,8 +354,7 @@ def render_pc_hud(out_dir=None):
 
 def render_spotify_media(out_dir=None):
     """Generates authentic Spotify Media Visualizer."""
-    target_dir = out_dir or OUT_DIR
-    os.makedirs(target_dir, exist_ok=True)
+    target_dir = _resolve_out_dir(out_dir)
     im = Image.new("RGB", (320, 256), (10, 10, 12))
     d = ImageDraw.Draw(im)
 
@@ -406,8 +410,7 @@ RENDERERS = {
 
 
 def render_all(out_dir=None, only=None):
-    target_dir = out_dir or OUT_DIR
-    os.makedirs(target_dir, exist_ok=True)
+    target_dir = _resolve_out_dir(out_dir)
     selected = only if only else list(RENDERERS.keys())
     for key in selected:
         if key not in RENDERERS:
@@ -431,7 +434,11 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    render_all(out_dir=args.out_dir, only=args.only)
+    try:
+        render_all(out_dir=args.out_dir, only=args.only)
+    except (ValueError, OSError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
