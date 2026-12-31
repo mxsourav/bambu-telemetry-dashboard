@@ -64,6 +64,11 @@ def generate_pwa_header(web_dir=DEFAULT_WEB_DIR, output_path=DEFAULT_OUTPUT, dry
     with open(icon512_path, "rb") as f:
         icon512 = f.read()
 
+    png_magic = b"\x89PNG\r\n\x1a\n"
+    for label, raw_icon in (("icon-192.png", icon192), ("icon-512.png", icon512)):
+        if not raw_icon.startswith(png_magic):
+            raise ValueError(f"Asset {label} is not a valid PNG file")
+
     full_header = "".join([
         "/* Auto-generated PWA assets for STΔN studio. */\n",
         "#pragma once\n",

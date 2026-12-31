@@ -14,6 +14,8 @@ DEFAULT_WEB_DIR = os.path.join(REPO_ROOT, "web")
 
 
 def generate_icons(output_dir=DEFAULT_WEB_DIR):
+    if not str(output_dir or "").strip():
+        raise ValueError("Output directory must not be empty")
     os.makedirs(output_dir, exist_ok=True)
 
     # 512x512 master
@@ -67,7 +69,11 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    generate_icons(args.output_dir)
+    try:
+        generate_icons(args.output_dir)
+    except (ValueError, OSError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

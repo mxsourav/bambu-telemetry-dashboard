@@ -1305,6 +1305,33 @@ class ToolsTestCase(unittest.TestCase):
                 build_web_ui_header.build_web_ui_header(empty_html, out_h, dry_run=True)
             self.assertEqual(build_web_ui_header.main(["--input", empty_html, "--output", out_h, "--dry-run"]), 1)
 
+    def test_gen_pwa_header_rejects_invalid_png_signature(self):
+        import tempfile
+        from tools import gen_pwa_header
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "manifest.json"), "w", encoding="utf-8") as f:
+                f.write('{"name":"STAN"}')
+            with open(os.path.join(tmp, "sw.js"), "w", encoding="utf-8") as f:
+                f.write("// sw")
+            with open(os.path.join(tmp, "icon.svg"), "w", encoding="utf-8") as f:
+                f.write("<svg></svg>")
+            with open(os.path.join(tmp, "icon-192.png"), "wb") as f:
+                f.write(b"not-a-png")
+            with open(os.path.join(tmp, "icon-512.png"), "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\nfake")
+            out_h = os.path.join(tmp, "pwa_assets.h")
+            with self.assertRaises(ValueError):
+                gen_pwa_header.generate_pwa_header(web_dir=tmp, output_path=out_h, dry_run=True)
+            self.assertEqual(gen_pwa_header.main(["--web-dir", tmp, "--output", out_h, "--dry-run"]), 2)
+
+    def test_create_delta_icons_rejects_empty_output_dir(self):
+        from tools import create_delta_icons
+
+        with self.assertRaises(ValueError):
+            create_delta_icons.generate_icons("   ")
+        self.assertEqual(create_delta_icons.main(["--output-dir", "   "]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
