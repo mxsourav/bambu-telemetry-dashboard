@@ -29,6 +29,8 @@ def _format_c_array(macro_name, var_name, data):
 
 
 def generate_pwa_header(web_dir=DEFAULT_WEB_DIR, output_path=DEFAULT_OUTPUT, dry_run=False, check_only=False):
+    if not str(output_path or "").strip():
+        raise ValueError("Output header path must not be empty")
     manifest_path = os.path.join(web_dir, "manifest.json")
     sw_path = os.path.join(web_dir, "sw.js")
     icon_svg_path = os.path.join(web_dir, "icon.svg")

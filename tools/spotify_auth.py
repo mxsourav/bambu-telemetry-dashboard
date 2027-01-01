@@ -22,9 +22,17 @@ import urllib.request
 import webbrowser
 
 try:
-    from net_utils import is_positive_timeout, normalize_target_ip as _normalize_target_ip
+    from net_utils import (
+        is_positive_timeout,
+        is_valid_http_url,
+        normalize_target_ip as _normalize_target_ip,
+    )
 except ImportError:
-    from tools.net_utils import is_positive_timeout, normalize_target_ip as _normalize_target_ip
+    from tools.net_utils import (
+        is_positive_timeout,
+        is_valid_http_url,
+        normalize_target_ip as _normalize_target_ip,
+    )
 
 CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID", "bc80d4154155425a939097ea6079c225")
 CLIENT_SECRET = os.environ.get("SPOTIFY_CLIENT_SECRET", "eb42da8944b74b64be17997b22b7ed42")
@@ -179,8 +187,11 @@ def main(argv=None):
     args.ip = target_ip
 
     redirect_uri = (args.redirect_uri or "").strip()
-    if not redirect_uri.startswith(("http://", "https://")):
-        print(f"[ERROR] Redirect URI must start with http:// or https://, got {args.redirect_uri!r}.", file=sys.stderr)
+    if not is_valid_http_url(redirect_uri):
+        print(
+            f"[ERROR] Redirect URI must start with http:// or https:// and include a host, got {args.redirect_uri!r}.",
+            file=sys.stderr,
+        )
         return 2
     args.redirect_uri = redirect_uri
 

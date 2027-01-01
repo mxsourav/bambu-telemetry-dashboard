@@ -16,6 +16,8 @@ DEFAULT_OUTPUT = os.path.join(REPO_ROOT, "src", "web_ui.h")
 
 
 def build_web_ui_header(input_path=DEFAULT_INPUT, output_path=DEFAULT_OUTPUT, check_only=False, dry_run=False):
+    if not str(output_path or "").strip():
+        raise ValueError("Output header path must not be empty")
     if not os.path.isfile(input_path):
         raise FileNotFoundError(f"Input HTML file not found: {input_path}")
 

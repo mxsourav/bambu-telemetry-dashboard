@@ -1395,6 +1395,149 @@ class ToolsTestCase(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("HTML file is empty", err_buf.getvalue())
 
+    def test_net_utils_is_valid_http_url_and_cli_hostless_url_guards(self):
+        import io
+        from contextlib import redirect_stderr
+        from tools import net_utils, spotify_auth, talk_to_pet
+
+        self.assertTrue(net_utils.is_valid_http_url("http://127.0.0.1:8765/api/ai/ask"))
+        self.assertTrue(net_utils.is_valid_http_url("https://web-tau-five-60.vercel.app/"))
+        for bad_url in ("", "   ", "http:///", "https://", "http://:8080", "ftp://example.com", "http://bad host/api"):
+            self.assertFalse(net_utils.is_valid_http_url(bad_url), f"Expected invalid URL: {bad_url!r}")
+
+        err_sp = io.StringIO()
+        with redirect_stderr(err_sp):
+            self.assertEqual(spotify_auth.main(["--redirect-uri", "http:///", "--url-only"]), 2)
+        self.assertIn("Redirect URI must start with http:// or https://", err_sp.getvalue())
+
+        err_talk = io.StringIO()
+        with redirect_stderr(err_talk):
+            self.assertEqual(talk_to_pet.main(["--url", "https://", "hello"]), 2)
+        self.assertIn("URL must start with http:// or https://", err_talk.getvalue())
+
+    def test_admin_server_host_port_clamp_and_proxy_slash_normalization(self):
+        import io
+        import json
+        import threading
+        import http.client
+        from contextlib import redirect_stderr, redirect_stdout
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from unittest.mock import patch
+        import admin_server
+
+        err_host = io.StringIO()
+        with redirect_stderr(err_host):
+            rc_host = admin_server.main(["--host", "   ", "--no-probe", "--no-browser", "--no-pna"])
+        self.assertEqual(rc_host, 2)
+        self.assertIn("--host", err_host.getvalue())
+
+        err_port = io.StringIO()
+        with patch.object(admin_server, "ThreadedHTTPServer", side_effect=OSError("busy")) as srv_mock, \
+             redirect_stdout(io.StringIO()), redirect_stderr(err_port):
+            rc_port = admin_server.main(["--port", "65534", "--no-probe", "--no-browser", "--no-pna"])
+        self.assertEqual(rc_port, 1)
+        attempted_ports = [call.args[0][1] for call in srv_mock.call_args_list]
+        self.assertEqual(attempted_ports, [65534, 65535])
+
+        captured_paths = []
+
+        class _PathHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                captured_paths.append(self.path)
+                body = json.dumps({"path": self.path}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        class _QuietAdminHandler(admin_server.AdminRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+        upstream = HTTPServer(("127.0.0.1", 0), _PathHandler)
+        up_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+        up_thread.start()
+
+        orig_ip = admin_server.g_target_ip
+        admin_server.g_target_ip = f"127.0.0.1:{upstream.server_address[1]}"
+        srv = admin_server.ThreadedHTTPServer(("127.0.0.1", 0), _QuietAdminHandler)
+        srv_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        srv_thread.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=3.0)
+            conn.request("GET", "/esp//api/status")
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(data["path"], "/api/status")
+            conn.close()
+        finally:
+            admin_server.g_target_ip = orig_ip
+            srv.shutdown()
+            srv.server_close()
+            srv_thread.join(timeout=2.0)
+            upstream.shutdown()
+            upstream.server_close()
+            up_thread.join(timeout=2.0)
+
+    def test_pet_ai_cortex_config_url_guard_and_spotify_sync_cache_roundtrip(self):
+        import io
+        import json
+        import http.client
+        from contextlib import redirect_stdout
+        from tools import pet_ai_cortex, spotify_desk_sync
+
+        cortex = pet_ai_cortex.PetAICortex(esp_ip="127.0.0.1", prewarm=False)
+        with redirect_stdout(io.StringIO()):
+            srv = cortex.start_http_api(port=0)
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=3.0)
+            conn.request(
+                "POST",
+                "/api/ai/config",
+                body=json.dumps({"nvidia_base_url": "ftp://invalid-host/v1"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            resp = conn.getresponse()
+            body = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(resp.status, 400)
+            self.assertIn("valid http(s) URL", body["error"])
+            conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        parsed_no_artist = spotify_desk_sync.parse_media_line("THUMB::PLAY::::Mystery Track::::0::::1000")
+        self.assertEqual(parsed_no_artist["raw_artist"], "")
+        self.assertEqual(parsed_no_artist["raw_title"], "Mystery Track")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_file = os.path.join(tmp, "genre_cache.json")
+            self.assertTrue(spotify_desk_sync.save_genre_cache(cache_file, {"artist - track": "Lofi"}))
+            self.assertEqual(spotify_desk_sync.load_genre_cache(cache_file), {"artist - track": "Lofi"})
+            self.assertFalse(os.path.exists(cache_file + ".tmp"))
+
+    def test_header_builders_and_audio_nan_sanitization(self):
+        import numpy as np
+        from tools import audio_beat_analyzer, build_web_ui_header, gen_pwa_header
+
+        with self.assertRaises(ValueError):
+            build_web_ui_header.build_web_ui_header(output_path="   ", dry_run=True)
+        with self.assertRaises(ValueError):
+            gen_pwa_header.generate_pwa_header(output_path="   ", dry_run=True)
+
+        analyzer = audio_beat_analyzer.BeatPatternAnalyzer(esp_ip="127.0.0.1", standalone=False)
+        bad_samples = np.full(audio_beat_analyzer.BLOCK_SIZE, np.nan, dtype=np.float32)
+        bad_samples[0] = np.inf
+        analyzer.process_frame(bad_samples)
+        self.assertTrue(np.isfinite(analyzer.current_rms))
+        self.assertTrue(np.isfinite(analyzer.current_energy))
+        self.assertEqual(analyzer.current_rms, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -39,9 +39,19 @@ import requests
 from requests.adapters import HTTPAdapter
 
 try:
-    from net_utils import is_valid_port, normalize_target_ip as _normalize_target_ip, read_arp_table
+    from net_utils import (
+        is_valid_http_url,
+        is_valid_port,
+        normalize_target_ip as _normalize_target_ip,
+        read_arp_table,
+    )
 except ImportError:
-    from tools.net_utils import is_valid_port, normalize_target_ip as _normalize_target_ip, read_arp_table
+    from tools.net_utils import (
+        is_valid_http_url,
+        is_valid_port,
+        normalize_target_ip as _normalize_target_ip,
+        read_arp_table,
+    )
 
 DEFAULT_HTTP_PORT = 8765
 DEFAULT_ESP_IP = "192.168.137.35"
@@ -748,7 +758,7 @@ class PetAICortex:
                 return parsed
 
             def _proxy_esp(self, method="GET", body=None, timeout=3.0):
-                subpath = self.path[5:]
+                subpath = self.path[5:].lstrip("/")
                 target_url = f"http://{cortex.esp_ip}/{subpath}"
                 req = urllib.request.Request(target_url, data=body, method=method)
                 req.add_header("User-Agent", "CortexProxy/1.0")
@@ -821,6 +831,7 @@ class PetAICortex:
                         self.send_response(200)
                         self.send_header("Content-Type", ctype)
                         self.send_header("Access-Control-Allow-Origin", "*")
+                        self.send_header("Access-Control-Allow-Private-Network", "true")
                         self.send_header("Content-Length", str(len(content)))
                         self.end_headers()
                         self.wfile.write(content)
@@ -884,6 +895,12 @@ class PetAICortex:
                     if data is None:
                         return
                     try:
+                        for url_field in ("nvidia_base_url", "dahl_base_url"):
+                            if url_field in data:
+                                candidate_url = str(data[url_field] or "").strip()
+                                if candidate_url and not is_valid_http_url(candidate_url):
+                                    self._write_json(400, {"error": f"{url_field} must be a valid http(s) URL"})
+                                    return
                         if "nvidia_api_key" in data:
                             cortex.cfg["nvidia_api_key"] = data["nvidia_api_key"]
                             cortex.nim_key = data["nvidia_api_key"]
@@ -891,8 +908,9 @@ class PetAICortex:
                             cortex.cfg["primary_reflex_model"] = data["nvidia_model"]
                             cortex.primary_reflex_model = data["nvidia_model"]
                         if "nvidia_base_url" in data:
-                            cortex.cfg["nvidia_base_url"] = data["nvidia_base_url"]
-                            cortex.nim_base = data["nvidia_base_url"]
+                            clean_nim_url = str(data["nvidia_base_url"] or "").strip()
+                            cortex.cfg["nvidia_base_url"] = clean_nim_url
+                            cortex.nim_base = clean_nim_url
                         if "dahl_api_key" in data:
                             cortex.cfg["dahl_api_key"] = data["dahl_api_key"]
                             cortex.dahl_key = data["dahl_api_key"]
@@ -900,8 +918,9 @@ class PetAICortex:
                             cortex.cfg["dahl_flash_model"] = data["dahl_model"]
                             cortex.dahl_flash_model = data["dahl_model"]
                         if "dahl_base_url" in data:
-                            cortex.cfg["dahl_base_url"] = data["dahl_base_url"]
-                            cortex.dahl_base = data["dahl_base_url"]
+                            clean_dahl_url = str(data["dahl_base_url"] or "").strip()
+                            cortex.cfg["dahl_base_url"] = clean_dahl_url
+                            cortex.dahl_base = clean_dahl_url
                         if "voice_enabled" in data:
                             cortex.cfg["voice_enabled"] = bool(data["voice_enabled"])
                         if "autonomous_thoughts" in data:

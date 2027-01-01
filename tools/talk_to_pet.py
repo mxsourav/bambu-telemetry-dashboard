@@ -10,9 +10,9 @@ import urllib.error
 import urllib.request
 
 try:
-    from net_utils import is_positive_timeout
+    from net_utils import is_positive_timeout, is_valid_http_url
 except ImportError:
-    from tools.net_utils import is_positive_timeout
+    from tools.net_utils import is_positive_timeout, is_valid_http_url
 
 DEFAULT_API_URL = "http://127.0.0.1:8765/api/ai/ask"
 DEFAULT_TIMEOUT = 12.0
@@ -85,9 +85,12 @@ def main(argv=None):
     if not is_positive_timeout(args.timeout):
         print(f"[ERROR] Timeout must be positive, got {args.timeout}.", file=sys.stderr)
         return 2
-    api_url = args.url.strip()
-    if not (api_url.startswith("http://") or api_url.startswith("https://")):
-        print(f"[ERROR] URL must start with http:// or https://, got {args.url!r}.", file=sys.stderr)
+    api_url = (args.url or "").strip()
+    if not is_valid_http_url(api_url):
+        print(
+            f"[ERROR] URL must start with http:// or https:// and include a host, got {args.url!r}.",
+            file=sys.stderr,
+        )
         return 2
     args.url = api_url
     allow_fallback = not args.no_fallback

@@ -69,11 +69,13 @@ def find_devices_from_arp():
 
 def sync_printer_ip_to_esp(esp_ip, printer_ip):
     """Pushes discovered printer IP to ESP32 /api/printer/ip."""
-    if not esp_ip or not printer_ip:
+    clean_esp = _normalize_target_ip(esp_ip)
+    clean_printer = _normalize_target_ip(printer_ip)
+    if not clean_esp or not clean_printer:
         return False
     try:
-        url = f"http://{esp_ip}/api/printer/ip"
-        payload = json.dumps({"ip": printer_ip}).encode("utf-8")
+        url = f"http://{clean_esp}/api/printer/ip"
+        payload = json.dumps({"ip": clean_printer}).encode("utf-8")
         req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(req, timeout=1.5) as resp:
             return resp.status == 200
@@ -93,7 +95,10 @@ def probe_esp_ip(candidates=None):
     if arp_esp:
         probe_list.append(arp_esp)
     if candidates:
-        probe_list.extend(candidates)
+        for raw_ip in candidates:
+            norm_ip = _normalize_target_ip(raw_ip)
+            if norm_ip and norm_ip not in probe_list:
+                probe_list.append(norm_ip)
     else:
         for ip in DEFAULT_CANDIDATE_IPS:
             if ip not in probe_list:
@@ -149,7 +154,7 @@ class AdminRequestHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def _proxy_to_esp(self, method="GET", body=None, timeout=3.5):
-        subpath = self.path[5:]
+        subpath = self.path[5:].lstrip("/")
         target_url = f"http://{g_target_ip}/{subpath}"
         headers = {"User-Agent": "AdminProxy/1.0"}
         if method == "POST":
@@ -257,6 +262,12 @@ def run_server(args=None):
         print(f" Error: Port must be between 1 and 65535, got {args.port}.", file=sys.stderr)
         return 2
 
+    bind_host = (args.host or "").strip()
+    if not bind_host:
+        print(" Error: Host interface (--host) must be non-empty.", file=sys.stderr)
+        return 2
+    args.host = bind_host
+
     if args.ip is not None:
         normalized_ip = _normalize_target_ip(args.ip)
         if not normalized_ip:
@@ -297,7 +308,8 @@ def run_server(args=None):
 
     server = None
     bound_port = args.port
-    for p in range(args.port, args.port + 10):
+    max_port = min(args.port + 10, 65536)
+    for p in range(args.port, max_port):
         try:
             server = ThreadedHTTPServer((args.host, p), AdminRequestHandler)
             bound_port = p
@@ -306,7 +318,7 @@ def run_server(args=None):
             continue
 
     if not server:
-        print(f" Error: Unable to bind to any port between {args.port} and {args.port + 10}.", file=sys.stderr)
+        print(f" Error: Unable to bind to any port between {args.port} and {max_port - 1}.", file=sys.stderr)
         return 1
 
     url = f"http://localhost:{bound_port}/?ip={g_target_ip}"

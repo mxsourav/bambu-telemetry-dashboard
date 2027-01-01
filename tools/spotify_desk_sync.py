@@ -137,12 +137,26 @@ def load_genre_cache(cache_path=GENRE_CACHE_FILE):
 
 g_genre_cache = load_genre_cache()
 
-def save_genre_cache():
+def save_genre_cache(cache_path=GENRE_CACHE_FILE, cache_data=None):
+    """Persist genre cache dictionary atomically via a temporary file."""
+    data = g_genre_cache if cache_data is None else cache_data
+    if not isinstance(data, dict) or not str(cache_path or "").strip():
+        return False
+    target_dir = os.path.dirname(os.path.abspath(cache_path))
+    tmp_path = f"{cache_path}.tmp"
     try:
-        with open(GENRE_CACHE_FILE, "w", encoding="utf-8") as _f:
-            json.dump(g_genre_cache, _f, indent=2)
+        os.makedirs(target_dir, exist_ok=True)
+        with open(tmp_path, "w", encoding="utf-8") as _f:
+            json.dump(data, _f, indent=2)
+        os.replace(tmp_path, cache_path)
+        return True
     except Exception:
-        pass
+        try:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+        except Exception:
+            pass
+        return False
 
 def classify_track_genre(artist, title, raw_itunes_genre=""):
     """
@@ -798,7 +812,12 @@ def parse_media_line(line):
     prefix_parts = parts[0].split("::")
     has_thumb = prefix_parts[0] == "THUMB"
     is_playing = prefix_parts[1] == "PLAY" if len(prefix_parts) >= 2 else True
-    raw_artist = prefix_parts[2].strip() if len(prefix_parts) >= 3 else prefix_parts[-1].strip()
+    if len(prefix_parts) >= 3:
+        raw_artist = prefix_parts[2].strip()
+    elif len(prefix_parts) == 1:
+        raw_artist = prefix_parts[0].strip()
+    else:
+        raw_artist = ""
     raw_title = parts[1].strip()
     try:
         pos_ms = max(0, int(float(parts[2]))) if len(parts) >= 3 else 0

@@ -151,6 +151,8 @@ class BeatPatternAnalyzer:
         n = len(mono_samples)
         if n == 0:
             return
+        if not np.all(np.isfinite(mono_samples)):
+            mono_samples = np.nan_to_num(mono_samples, nan=0.0, posinf=0.0, neginf=0.0)
 
         # 1. Compute RMS energy
         rms = float(np.sqrt(np.mean(mono_samples**2)))

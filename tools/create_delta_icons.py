@@ -14,9 +14,10 @@ DEFAULT_WEB_DIR = os.path.join(REPO_ROOT, "web")
 
 
 def generate_icons(output_dir=DEFAULT_WEB_DIR):
-    if not str(output_dir or "").strip():
+    target_dir = str(output_dir or "").strip()
+    if not target_dir:
         raise ValueError("Output directory must not be empty")
-    os.makedirs(output_dir, exist_ok=True)
+    os.makedirs(target_dir, exist_ok=True)
 
     # 512x512 master
     img512 = Image.new("RGB", (512, 512), (8, 8, 10))
@@ -33,15 +34,15 @@ def generate_icons(output_dir=DEFAULT_WEB_DIR):
         draw.ellipse([pt[0] - r, pt[1] - r, pt[0] + r, pt[1] + r], fill=(255, 255, 255))
 
     # Save 512
-    p512_delta = os.path.join(output_dir, "icon-delta-512.png")
-    p512_std = os.path.join(output_dir, "icon-512.png")
+    p512_delta = os.path.join(target_dir, "icon-delta-512.png")
+    p512_std = os.path.join(target_dir, "icon-512.png")
     img512.save(p512_delta, optimize=True)
     img512.save(p512_std, optimize=True)
 
     # Save 192
     img192 = img512.resize((192, 192), Image.Resampling.LANCZOS)
-    p192_delta = os.path.join(output_dir, "icon-delta-192.png")
-    p192_std = os.path.join(output_dir, "icon-192.png")
+    p192_delta = os.path.join(target_dir, "icon-delta-192.png")
+    p192_std = os.path.join(target_dir, "icon-192.png")
     img192.save(p192_delta, optimize=True)
     img192.save(p192_std, optimize=True)
 
@@ -50,14 +51,14 @@ def generate_icons(output_dir=DEFAULT_WEB_DIR):
   <path d="M256 108 L404 368 L108 368 Z" fill="none" stroke="#FFFFFF" stroke-width="46" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>
 """
-    svg_delta = os.path.join(output_dir, "icon-delta.svg")
-    svg_std = os.path.join(output_dir, "icon.svg")
+    svg_delta = os.path.join(target_dir, "icon-delta.svg")
+    svg_std = os.path.join(target_dir, "icon.svg")
     with open(svg_delta, "w", encoding="utf-8") as f:
         f.write(svg)
     with open(svg_std, "w", encoding="utf-8") as f:
         f.write(svg)
 
-    print(f"Icons generated successfully in {output_dir}!")
+    print(f"Icons generated successfully in {target_dir}!")
     return [p512_delta, p512_std, p192_delta, p192_std, svg_delta, svg_std]
 
 

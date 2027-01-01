@@ -8,6 +8,7 @@ for STΔN studio developer tools.
 import math
 import subprocess
 import sys
+import urllib.parse
 
 ESP32_MAC_PREFIX = "b0:cb:d8"
 ESP32_MAC_EXACT = "b0:cb:d8:0a:a9:54"
@@ -40,6 +41,20 @@ def is_valid_port(port):
 def is_positive_timeout(timeout):
     """Return True when timeout is a finite positive number."""
     return isinstance(timeout, (int, float)) and not isinstance(timeout, bool) and math.isfinite(timeout) and timeout > 0
+
+
+def is_valid_http_url(url):
+    """Return True when url is a well-formed http(s) URL with a non-empty host."""
+    if not isinstance(url, str):
+        return False
+    cleaned = url.strip()
+    if not cleaned or any(ch.isspace() for ch in cleaned):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(cleaned)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
 
 
 def parse_arp_devices(arp_output):
