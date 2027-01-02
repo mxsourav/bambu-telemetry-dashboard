@@ -45,8 +45,14 @@ SUPPORTED_COLORS = list(COLOR_MAP.keys()) + ["gradient"]
 
 def create_rgb565_buffer(color="red", width=WIDTH, height=HEIGHT):
     """Generates raw 16-bit RGB565 (big-endian) pixel buffer for the ST7735 display."""
-    if width <= 0 or height <= 0:
-        raise ValueError(f"Display dimensions must be positive, got {width}x{height}")
+    if (
+        not isinstance(width, int) or isinstance(width, bool)
+        or not isinstance(height, int) or isinstance(height, bool)
+        or width <= 0 or height <= 0
+    ):
+        raise ValueError(f"Display dimensions must be positive integers, got {width}x{height}")
+    if not isinstance(color, str):
+        raise ValueError(f"Unsupported color pattern: {color!r}")
 
     color_key = color.lower().strip()
     if color_key == "gradient":

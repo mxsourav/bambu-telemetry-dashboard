@@ -30,6 +30,7 @@ import re
 import argparse
 import ctypes
 import socket
+import tempfile
 import threading
 import subprocess
 import urllib.request
@@ -40,17 +41,17 @@ from requests.adapters import HTTPAdapter
 
 try:
     from net_utils import (
+        build_esp_probe_candidates,
         is_valid_http_url,
         is_valid_port,
         normalize_target_ip as _normalize_target_ip,
-        read_arp_table,
     )
 except ImportError:
     from tools.net_utils import (
+        build_esp_probe_candidates,
         is_valid_http_url,
         is_valid_port,
         normalize_target_ip as _normalize_target_ip,
-        read_arp_table,
     )
 
 DEFAULT_HTTP_PORT = 8765
@@ -129,15 +130,16 @@ DEFAULT_CONFIG = {
 }
 
 
-def load_config():
-    if os.path.exists(CONFIG_PATH):
+def load_config(config_path=CONFIG_PATH):
+    if os.path.exists(config_path):
         try:
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            with open(config_path, "r", encoding="utf-8") as f:
                 cfg = json.load(f)
+            if isinstance(cfg, dict):
                 return {**DEFAULT_CONFIG, **cfg}
         except Exception:
             pass
-    return DEFAULT_CONFIG
+    return dict(DEFAULT_CONFIG)
 
 
 CONFIG = load_config()
@@ -186,15 +188,10 @@ class PetAICortex:
 
     def discover_esp_ip(self):
         """Auto-discover ESP32 IP via ARP cache or default fallback."""
-        candidates = ["192.168.137.35", "192.168.0.154", "192.168.137.171"]
-        arp = read_arp_table(timeout=2)
-        for line in arp.splitlines():
-            if "b0-cb-d8-0a-a9-54" in line.lower() or "dynamic" in line.lower():
-                parts = line.split()
-                if len(parts) >= 1 and parts[0].startswith("192.168."):
-                    if parts[0] not in candidates:
-                        candidates.append(parts[0])
-
+        candidates = build_esp_probe_candidates(
+            ["192.168.137.35", "192.168.0.154", "192.168.137.171"],
+            timeout=2,
+        )
         for ip in candidates:
             try:
                 with urllib.request.urlopen(f"http://{ip}/api/status", timeout=0.8) as resp:
@@ -363,7 +360,7 @@ class PetAICortex:
         """Actuate physical desk pet: screen banner, facial expression morph, and voice."""
         title = sanitize_display_text(ai_output.get("thought_title", "STAN * THOUGHT"))
         display_msg = sanitize_display_text(ai_output.get("display_msg", ""))
-        mood = str(ai_output.get("mood", "neutral")).lower()
+        mood = str(ai_output.get("mood") or "neutral").strip().lower()
         speech = sanitize_display_text(ai_output.get("speech", ""))
 
         print(f"\n[ACTUATE] Title: '{title}' | Msg: '{display_msg}' | Mood: {mood} | ({ai_output.get('_provider')}: {ai_output.get('_latency_s')}s)")
@@ -553,79 +550,89 @@ class PetAICortex:
         keys = custom_keys or self.cfg
         if provider in ["all", "nvidia"]:
             t0 = time.time()
-            try:
-                n_key = keys.get("nvidia_api_key") or self.cfg.get("nvidia_api_key", "")
-                n_model = keys.get("nvidia_model") or self.cfg.get("primary_reflex_model", "nvidia/nemotron-3.5-bolt-e4b")
-                n_base = (keys.get("nvidia_base_url") or self.cfg.get("nvidia_base_url", "https://integrate.api.nvidia.com/v1")).rstrip("/")
-                payload = json.dumps({
-                    "model": n_model,
-                    "messages": [{"role": "user", "content": "Ping"}],
-                    "max_tokens": 10,
-                    "temperature": 0.1
-                }).encode("utf-8")
-                req = urllib.request.Request(
-                    f"{n_base}/chat/completions",
-                    data=payload,
-                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {n_key}"}
-                )
-                with urllib.request.urlopen(req, timeout=8.0) as resp:
-                    data = json.loads(resp.read().decode())
-                    dt = int((time.time() - t0) * 1000)
-                    results["nvidia"] = {"status": "ok", "latency_ms": dt, "model": n_model, "msg": "NVIDIA NIM Connected"}
-            except urllib.error.HTTPError as e:
-                dt = int((time.time() - t0) * 1000)
-                err_msg = f"HTTP {e.code}"
+            n_key = keys.get("nvidia_api_key") or self.cfg.get("nvidia_api_key", "")
+            n_model = keys.get("nvidia_model") or self.cfg.get("primary_reflex_model", "nvidia/nemotron-3.5-bolt-e4b")
+            n_base = str(keys.get("nvidia_base_url") or self.cfg.get("nvidia_base_url", "https://integrate.api.nvidia.com/v1")).strip().rstrip("/")
+            if not n_key:
+                results["nvidia"] = {"status": "error", "latency_ms": 0, "error": "API key not configured"}
+            elif not is_valid_http_url(n_base):
+                results["nvidia"] = {"status": "error", "latency_ms": 0, "error": "Invalid nvidia_base_url"}
+            else:
                 try:
-                    raw = e.read().decode("utf-8", errors="ignore")
-                    ebody = json.loads(raw)
-                    msg = ebody.get("error", {}).get("message", "")
-                    if msg:
-                        err_msg = msg[:60]
-                except Exception:
-                    pass
-                results["nvidia"] = {"status": "error", "latency_ms": dt, "error": err_msg}
-            except Exception as e:
-                dt = int((time.time() - t0) * 1000)
-                results["nvidia"] = {"status": "error", "latency_ms": dt, "error": str(e)}
+                    payload = json.dumps({
+                        "model": n_model,
+                        "messages": [{"role": "user", "content": "Ping"}],
+                        "max_tokens": 10,
+                        "temperature": 0.1
+                    }).encode("utf-8")
+                    req = urllib.request.Request(
+                        f"{n_base}/chat/completions",
+                        data=payload,
+                        headers={"Content-Type": "application/json", "Authorization": f"Bearer {n_key}"}
+                    )
+                    with urllib.request.urlopen(req, timeout=8.0) as resp:
+                        data = json.loads(resp.read().decode())
+                        dt = int((time.time() - t0) * 1000)
+                        results["nvidia"] = {"status": "ok", "latency_ms": dt, "model": n_model, "msg": "NVIDIA NIM Connected"}
+                except urllib.error.HTTPError as e:
+                    dt = int((time.time() - t0) * 1000)
+                    err_msg = f"HTTP {e.code}"
+                    try:
+                        raw = e.read().decode("utf-8", errors="ignore")
+                        ebody = json.loads(raw)
+                        msg = ebody.get("error", {}).get("message", "")
+                        if msg:
+                            err_msg = msg[:60]
+                    except Exception:
+                        pass
+                    results["nvidia"] = {"status": "error", "latency_ms": dt, "error": err_msg}
+                except Exception as e:
+                    dt = int((time.time() - t0) * 1000)
+                    results["nvidia"] = {"status": "error", "latency_ms": dt, "error": str(e)}
 
         if provider in ["all", "dahl"]:
             t0 = time.time()
-            try:
-                d_key = keys.get("dahl_api_key") or self.cfg.get("dahl_api_key", "")
-                d_model = keys.get("dahl_model") or self.cfg.get("dahl_flash_model", "zai-org/GLM-5.3-Flash")
-                d_base = (keys.get("dahl_base_url") or self.cfg.get("dahl_base_url", "https://inference.dahl.global/v1")).rstrip("/")
-                payload = json.dumps({
-                    "model": d_model,
-                    "messages": [{"role": "user", "content": "Ping"}],
-                    "max_tokens": 15,
-                    "temperature": 0.1
-                }).encode("utf-8")
-                req = urllib.request.Request(
-                    f"{d_base}/chat/completions",
-                    data=payload,
-                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {d_key}"}
-                )
-                with urllib.request.urlopen(req, timeout=12.0) as resp:
-                    data = json.loads(resp.read().decode())
-                    dt = int((time.time() - t0) * 1000)
-                    results["dahl"] = {"status": "ok", "latency_ms": dt, "model": d_model, "msg": "Dahl Global Connected"}
-            except urllib.error.HTTPError as e:
-                dt = int((time.time() - t0) * 1000)
-                err_msg = f"HTTP {e.code}"
+            d_key = keys.get("dahl_api_key") or self.cfg.get("dahl_api_key", "")
+            d_model = keys.get("dahl_model") or self.cfg.get("dahl_flash_model", "zai-org/GLM-5.3-Flash")
+            d_base = str(keys.get("dahl_base_url") or self.cfg.get("dahl_base_url", "https://inference.dahl.global/v1")).strip().rstrip("/")
+            if not d_key:
+                results["dahl"] = {"status": "error", "latency_ms": 0, "error": "API key not configured"}
+            elif not is_valid_http_url(d_base):
+                results["dahl"] = {"status": "error", "latency_ms": 0, "error": "Invalid dahl_base_url"}
+            else:
                 try:
-                    raw = e.read().decode("utf-8", errors="ignore")
-                    ebody = json.loads(raw)
-                    msg = ebody.get("error", {}).get("message", "")
-                    if "concurrency capacity" in msg:
-                        err_msg = "Capacity busy. Select other Dahl model."
-                    elif msg:
-                        err_msg = msg[:60]
-                except Exception:
-                    pass
-                results["dahl"] = {"status": "error", "latency_ms": dt, "error": err_msg}
-            except Exception as e:
-                dt = int((time.time() - t0) * 1000)
-                results["dahl"] = {"status": "error", "latency_ms": dt, "error": str(e)}
+                    payload = json.dumps({
+                        "model": d_model,
+                        "messages": [{"role": "user", "content": "Ping"}],
+                        "max_tokens": 15,
+                        "temperature": 0.1
+                    }).encode("utf-8")
+                    req = urllib.request.Request(
+                        f"{d_base}/chat/completions",
+                        data=payload,
+                        headers={"Content-Type": "application/json", "Authorization": f"Bearer {d_key}"}
+                    )
+                    with urllib.request.urlopen(req, timeout=12.0) as resp:
+                        data = json.loads(resp.read().decode())
+                        dt = int((time.time() - t0) * 1000)
+                        results["dahl"] = {"status": "ok", "latency_ms": dt, "model": d_model, "msg": "Dahl Global Connected"}
+                except urllib.error.HTTPError as e:
+                    dt = int((time.time() - t0) * 1000)
+                    err_msg = f"HTTP {e.code}"
+                    try:
+                        raw = e.read().decode("utf-8", errors="ignore")
+                        ebody = json.loads(raw)
+                        msg = ebody.get("error", {}).get("message", "")
+                        if "concurrency capacity" in msg:
+                            err_msg = "Capacity busy. Select other Dahl model."
+                        elif msg:
+                            err_msg = msg[:60]
+                    except Exception:
+                        pass
+                    results["dahl"] = {"status": "error", "latency_ms": dt, "error": err_msg}
+                except Exception as e:
+                    dt = int((time.time() - t0) * 1000)
+                    results["dahl"] = {"status": "error", "latency_ms": dt, "error": str(e)}
 
         return results
 
@@ -879,10 +886,11 @@ class PetAICortex:
                     req = self._read_json_body()
                     if req is None:
                         return
-                    prompt = str(req.get("prompt", "")).strip()
-                    if not prompt:
+                    raw_prompt = req.get("prompt")
+                    if not isinstance(raw_prompt, str) or not raw_prompt.strip():
                         self._write_json(400, {"error": "Prompt must not be empty"})
                         return
+                    prompt = raw_prompt.strip()
                     try:
                         ctx = req.get("context", None)
                         ai_out = cortex.generate_response(prompt, ctx, prefer_deep_cognition=True)
@@ -926,8 +934,17 @@ class PetAICortex:
                         if "autonomous_thoughts" in data:
                             cortex.cfg["autonomous_stream_of_consciousness"] = bool(data["autonomous_thoughts"])
 
-                        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-                            json.dump(cortex.cfg, f, indent=2)
+                        cfg_dir = os.path.dirname(os.path.abspath(CONFIG_PATH))
+                        os.makedirs(cfg_dir, exist_ok=True)
+                        fd, tmp_cfg = tempfile.mkstemp(prefix=".nim_config.", suffix=".tmp", dir=cfg_dir)
+                        try:
+                            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                                json.dump(cortex.cfg, f, indent=2)
+                            os.replace(tmp_cfg, CONFIG_PATH)
+                        except Exception:
+                            if os.path.exists(tmp_cfg):
+                                os.unlink(tmp_cfg)
+                            raise
 
                         # Sync to ESP32 if online
                         if cortex.esp_ip:
@@ -1087,7 +1104,11 @@ def main(argv=None):
         cortex.actuate(out)
         return 0
 
-    cortex.run(port=args.port)
+    try:
+        cortex.run(port=args.port)
+    except OSError as exc:
+        print(f"[ERROR] Unable to start Pet AI Cortex HTTP API on port {args.port}: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

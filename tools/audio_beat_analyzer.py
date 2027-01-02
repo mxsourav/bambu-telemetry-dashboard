@@ -30,9 +30,9 @@ import urllib.request
 import urllib.error
 
 try:
-    from net_utils import normalize_target_ip as _normalize_target_ip, read_arp_table
+    from net_utils import build_esp_probe_candidates, normalize_target_ip as _normalize_target_ip
 except ImportError:
-    from tools.net_utils import normalize_target_ip as _normalize_target_ip, read_arp_table
+    from tools.net_utils import build_esp_probe_candidates, normalize_target_ip as _normalize_target_ip
 
 # Suppress audio driver discontinuity warnings
 warnings.filterwarnings("ignore")
@@ -111,15 +111,10 @@ class BeatPatternAnalyzer:
 
     def discover_esp_ip(self):
         """Find the ESP32 IP via ARP cache and quick probing."""
-        candidates = ["192.168.137.35", "192.168.0.154", "192.168.137.171"]
-        arp = read_arp_table(timeout=2)
-        for line in arp.splitlines():
-            if "b0-cb-d8-0a-a9-54" in line.lower() or "dynamic" in line.lower():
-                parts = line.split()
-                if len(parts) >= 1 and parts[0].startswith("192.168."):
-                    if parts[0] not in candidates:
-                        candidates.append(parts[0])
-
+        candidates = build_esp_probe_candidates(
+            ["192.168.137.35", "192.168.0.154", "192.168.137.171"],
+            timeout=2,
+        )
         for ip in candidates:
             try:
                 req = urllib.request.Request(f"http://{ip}/api/status", headers={"User-Agent": "BeatAnalyzer"})
@@ -154,8 +149,8 @@ class BeatPatternAnalyzer:
         if not np.all(np.isfinite(mono_samples)):
             mono_samples = np.nan_to_num(mono_samples, nan=0.0, posinf=0.0, neginf=0.0)
 
-        # 1. Compute RMS energy
-        rms = float(np.sqrt(np.mean(mono_samples**2)))
+        # 1. Compute RMS energy in float64 to avoid float32 squaring overflow
+        rms = float(np.sqrt(np.mean(mono_samples.astype(np.float64) ** 2)))
 
         # 2. Compute Real FFT with Hanning window
         window = self._window if n == BLOCK_SIZE else np.hanning(n)
@@ -383,8 +378,8 @@ class BeatPatternAnalyzer:
                     if len(data) == 0:
                         continue
 
-                    # Stereo to mono
-                    mono = np.mean(data, axis=1)
+                    # Stereo to mono (also accepts 1D mono streams)
+                    mono = np.mean(data, axis=1) if getattr(data, "ndim", 1) > 1 else data
 
                     # Process audio block
                     self.process_frame(mono)

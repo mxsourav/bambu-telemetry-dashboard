@@ -43,6 +43,8 @@ def configure_headless_logging(log_path=LOG_FILE_PATH):
 configure_headless_logging()
 
 import json
+import math
+import tempfile
 import urllib.request
 import urllib.parse
 import re
@@ -143,16 +145,17 @@ def save_genre_cache(cache_path=GENRE_CACHE_FILE, cache_data=None):
     if not isinstance(data, dict) or not str(cache_path or "").strip():
         return False
     target_dir = os.path.dirname(os.path.abspath(cache_path))
-    tmp_path = f"{cache_path}.tmp"
+    tmp_path = None
     try:
         os.makedirs(target_dir, exist_ok=True)
-        with open(tmp_path, "w", encoding="utf-8") as _f:
+        fd, tmp_path = tempfile.mkstemp(prefix=".genre_cache.", suffix=".tmp", dir=target_dir)
+        with os.fdopen(fd, "w", encoding="utf-8") as _f:
             json.dump(data, _f, indent=2)
         os.replace(tmp_path, cache_path)
         return True
     except Exception:
         try:
-            if os.path.exists(tmp_path):
+            if tmp_path and os.path.exists(tmp_path):
                 os.unlink(tmp_path)
         except Exception:
             pass
@@ -304,8 +307,8 @@ def classify_track_genre(artist, title, raw_itunes_genre=""):
     return "Pop"
 
 def clean_music_meta(artist, title):
-    if not title:
-        return artist or "", "", ""
+    if not isinstance(title, str) or not title.strip():
+        return (artist.strip() if isinstance(artist, str) else ""), "", ""
 
     # Filter out dummy stream noise
     if title.strip() in ["Spotify - Unknown", "Unknown", "Waiting for music..."]:
@@ -651,9 +654,11 @@ def get_weather():
         req = urllib.request.Request("http://ip-api.com/json", headers={"User-Agent": "DeskSync/1.0"})
         with urllib.request.urlopen(req, timeout=3) as r:
             loc = json.loads(r.read().decode())
-            lat = loc.get("lat", 28.6139)
-            lon = loc.get("lon", 77.2090)
-            city = loc.get("city", "Delhi")
+            raw_lat = loc.get("lat")
+            raw_lon = loc.get("lon")
+            lat = raw_lat if isinstance(raw_lat, (int, float)) and not isinstance(raw_lat, bool) and math.isfinite(raw_lat) else 28.6139
+            lon = raw_lon if isinstance(raw_lon, (int, float)) and not isinstance(raw_lon, bool) and math.isfinite(raw_lon) else 77.2090
+            city = str(loc.get("city") or "").strip() or "Delhi"
 
         weather_url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true"
         req_w = urllib.request.Request(weather_url, headers={"User-Agent": "DeskSync/1.0"})
@@ -714,8 +719,8 @@ def pc_telemetry_loop():
 
             net = psutil.net_io_counters()
             dt = max(now - last_net_time, 0.1)
-            down_kbs = round((net.bytes_recv - last_net_bytes[0]) / (1024 * dt), 1)
-            up_kbs = round((net.bytes_sent - last_net_bytes[1]) / (1024 * dt), 1)
+            down_kbs = round(max(0, net.bytes_recv - last_net_bytes[0]) / (1024 * dt), 1)
+            up_kbs = round(max(0, net.bytes_sent - last_net_bytes[1]) / (1024 * dt), 1)
             last_net_bytes = (net.bytes_recv, net.bytes_sent)
             last_net_time = now
 

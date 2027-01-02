@@ -22,7 +22,9 @@ WMO_SNOW_CODES = {71, 73, 75, 77, 85, 86}
 
 def normalize_target_ip(raw_ip):
     """Strip whitespace, http(s) scheme, and any path/query/fragment suffixes from host/IP."""
-    cleaned = (raw_ip or "").strip()
+    if not isinstance(raw_ip, str):
+        return ""
+    cleaned = raw_ip.strip()
     for prefix in ("http://", "https://"):
         if cleaned.lower().startswith(prefix):
             cleaned = cleaned[len(prefix):]
@@ -44,7 +46,7 @@ def is_positive_timeout(timeout):
 
 
 def is_valid_http_url(url):
-    """Return True when url is a well-formed http(s) URL with a non-empty host."""
+    """Return True when url is a well-formed http(s) URL with a non-empty host and valid port."""
     if not isinstance(url, str):
         return False
     cleaned = url.strip()
@@ -52,7 +54,10 @@ def is_valid_http_url(url):
         return False
     try:
         parsed = urllib.parse.urlsplit(cleaned)
+        port = parsed.port
     except ValueError:
+        return False
+    if port is not None and not is_valid_port(port):
         return False
     return parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
 
@@ -88,6 +93,28 @@ def read_arp_table(timeout=2):
 def discover_devices_from_arp(timeout=2):
     """Read local ARP cache and return (esp_ip, printer_ip)."""
     return parse_arp_devices(read_arp_table(timeout=timeout))
+
+
+def build_esp_probe_candidates(base_candidates, arp_output=None, timeout=2):
+    """Merge default candidate IPs with ARP-discovered ESP32 and 192.168.* dynamic hosts."""
+    candidates = []
+    for raw_ip in base_candidates or ():
+        norm_ip = normalize_target_ip(raw_ip)
+        if norm_ip and norm_ip not in candidates:
+            candidates.append(norm_ip)
+
+    arp_text = read_arp_table(timeout=timeout) if arp_output is None else arp_output
+    arp_esp, _ = parse_arp_devices(arp_text)
+    if arp_esp and arp_esp not in candidates:
+        candidates.append(arp_esp)
+
+    for line in (arp_text or "").splitlines():
+        lowered = line.lower()
+        if "b0-cb-d8" in lowered or "b0:cb:d8" in lowered or "dynamic" in lowered:
+            parts = line.split()
+            if parts and parts[0].startswith("192.168.") and parts[0] not in candidates:
+                candidates.append(parts[0])
+    return candidates
 
 
 def map_wmo_weather_code(wcode):

@@ -1538,6 +1538,112 @@ class ToolsTestCase(unittest.TestCase):
         self.assertTrue(np.isfinite(analyzer.current_energy))
         self.assertEqual(analyzer.current_rms, 0.0)
 
+    def test_net_utils_url_ports_and_arp_candidate_builder(self):
+        from tools import net_utils
+
+        self.assertEqual(net_utils.normalize_target_ip(None), "")
+        self.assertEqual(net_utils.normalize_target_ip(12345), "")
+        self.assertFalse(net_utils.is_valid_http_url("http://127.0.0.1:99999/api"))
+        self.assertFalse(net_utils.is_valid_http_url("http://127.0.0.1:0/api"))
+        self.assertFalse(net_utils.is_valid_http_url("http://127.0.0.1:abc/api"))
+
+        arp_sample = (
+            "  192.168.137.99   b0:cb:d8:0a:a9:54   dynamic\n"
+            "  192.168.137.171  80-45-6b-33-57-14   dynamic\n"
+        )
+        candidates = net_utils.build_esp_probe_candidates(
+            ["http://192.168.137.35/", "192.168.0.154", "192.168.137.35"],
+            arp_output=arp_sample,
+        )
+        self.assertEqual(candidates[0], "192.168.137.35")
+        self.assertEqual(candidates[1], "192.168.0.154")
+        self.assertIn("192.168.137.99", candidates)
+        self.assertIn("192.168.137.171", candidates)
+        self.assertEqual(len(candidates), len(set(candidates)))
+
+    def test_pet_ai_cortex_config_isolation_null_prompt_and_test_connection_guards(self):
+        import io
+        import json
+        import http.client
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        from tools import pet_ai_cortex
+
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
+            tf.write('["invalid", "list"]')
+            bad_cfg_path = tf.name
+        try:
+            cfg = pet_ai_cortex.load_config(bad_cfg_path)
+            self.assertIsInstance(cfg, dict)
+            cfg["idle_sleep_seconds"] = 999
+            self.assertNotEqual(pet_ai_cortex.DEFAULT_CONFIG["idle_sleep_seconds"], 999)
+        finally:
+            if os.path.exists(bad_cfg_path):
+                os.unlink(bad_cfg_path)
+
+        cortex = pet_ai_cortex.PetAICortex(esp_ip="127.0.0.1", prewarm=False)
+        cortex.cfg["nvidia_api_key"] = ""
+        cortex.cfg["dahl_api_key"] = ""
+        with patch("urllib.request.urlopen") as urlopen_mock:
+            res_missing = cortex.test_connection(provider="all")
+            res_bad_url = cortex.test_connection(
+                provider="nvidia",
+                custom_keys={"nvidia_api_key": "k", "nvidia_base_url": "file:///etc/passwd"},
+            )
+        urlopen_mock.assert_not_called()
+        self.assertEqual(res_missing["nvidia"]["error"], "API key not configured")
+        self.assertEqual(res_missing["dahl"]["error"], "API key not configured")
+        self.assertEqual(res_bad_url["nvidia"]["error"], "Invalid nvidia_base_url")
+
+        with redirect_stdout(io.StringIO()):
+            srv = cortex.start_http_api(port=0)
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=3.0)
+            for bad_body in (b'{"prompt": null}', b'{"prompt": 123}'):
+                conn.request("POST", "/api/ai/ask", body=bad_body, headers={"Content-Type": "application/json"})
+                resp = conn.getresponse()
+                body = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 400)
+                self.assertIn("must not be empty", body["error"])
+            conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_spotify_sync_whitespace_title_weather_guards_and_audio_rms_precision(self):
+        import io
+        import math
+        import numpy as np
+        from unittest.mock import MagicMock, patch
+        from tools import audio_beat_analyzer, spotify_desk_sync, test_push_image
+
+        self.assertEqual(spotify_desk_sync.clean_music_meta("  Artist  ", "   \t  "), ("Artist", "", ""))
+
+        loc_resp = MagicMock()
+        loc_resp.read.return_value = b'{"lat": null, "lon": null, "city": "   "}'
+        loc_resp.__enter__.return_value = loc_resp
+        loc_resp.__exit__.return_value = False
+
+        weather_resp = MagicMock()
+        weather_resp.read.return_value = b'{"current_weather": {"temperature": 25.0, "weathercode": 0}}'
+        weather_resp.__enter__.return_value = weather_resp
+        weather_resp.__exit__.return_value = False
+
+        with patch("urllib.request.urlopen", side_effect=[loc_resp, weather_resp]) as url_mock:
+            weather = spotify_desk_sync.get_weather()
+        self.assertEqual(weather, {"city": "Delhi", "temp": 25.0, "weather": "CLEAR"})
+        self.assertIn("latitude=28.6139&longitude=77.209", url_mock.call_args_list[1].args[0].full_url)
+
+        analyzer = audio_beat_analyzer.BeatPatternAnalyzer(esp_ip="127.0.0.1", standalone=False)
+        large_samples = np.full(audio_beat_analyzer.BLOCK_SIZE, 1e25, dtype=np.float32)
+        analyzer.process_frame(large_samples)
+        self.assertTrue(math.isfinite(analyzer.current_rms))
+
+        with self.assertRaises(ValueError):
+            test_push_image.create_rgb565_buffer("red", width=True, height=128)
+        with self.assertRaises(ValueError):
+            test_push_image.create_rgb565_buffer(None)
+
 
 if __name__ == "__main__":
     unittest.main()

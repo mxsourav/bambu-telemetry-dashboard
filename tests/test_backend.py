@@ -226,6 +226,23 @@ class BackendApiTestCase(unittest.TestCase):
         resp = self.client.get("/api/weather?lat=nan&lon=0")
         self.assertIn(resp.status_code, (400, 422))
 
+    def test_whitespace_city_and_system_prompt_fallback(self):
+        ok_weather = MagicMock(status_code=200)
+        ok_weather.json.return_value = {"current_weather": {"temperature": 22.0, "weathercode": 0}}
+        with patch.object(backend_main.requests, "get", return_value=ok_weather):
+            resp_w = self.client.get("/api/weather?city=%20%20%20")
+            self.assertEqual(resp_w.status_code, 200)
+            self.assertEqual(resp_w.json()["city"], "Delhi")
+
+        with patch.object(backend_main, "NVIDIA_API_KEY", "test-key"):
+            ok_ai = MagicMock(status_code=200)
+            ok_ai.json.return_value = {"choices": [{"message": {"content": "Ready."}}]}
+            with patch.object(backend_main.requests, "post", return_value=ok_ai) as post_mock:
+                resp_ai = self.client.post("/api/ai/ask", json={"prompt": "Hi", "system_prompt": "   "})
+                self.assertEqual(resp_ai.status_code, 200)
+                sys_msg = post_mock.call_args.kwargs["json"]["messages"][0]["content"]
+                self.assertIn("You are STAN", sys_msg)
+
 
 if __name__ == "__main__":
     unittest.main()

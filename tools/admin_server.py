@@ -129,8 +129,10 @@ class AdminRequestHandler(SimpleHTTPRequestHandler):
 
     def log_message(self, format, *args):
         # Keep console output minimal and clean
-        if len(args) > 0 and ("/api/control/screen_rle" in args[0] or "/api/status" in args[0]):
-            return
+        if len(args) > 0:
+            first_arg = str(args[0])
+            if "/api/control/screen_rle" in first_arg or "/api/status" in first_arg:
+                return
         super().log_message(format, *args)
 
     def end_headers(self):

@@ -141,7 +141,7 @@ def ask_ai(req: AskRequest):
     if not NVIDIA_API_KEY:
         raise HTTPException(status_code=500, detail="NVIDIA_API_KEY not configured on Render")
 
-    sys_p = req.system_prompt or "You are STAN, an intelligent, concise desk companion. Keep answers under 30 words."
+    sys_p = (req.system_prompt or "").strip() or "You are STAN, an intelligent, concise desk companion. Keep answers under 30 words."
     messages = [
         {"role": "system", "content": sys_p},
         {"role": "user", "content": prompt}
@@ -197,7 +197,7 @@ def get_weather(
     target_lon = lon if lon is not None else 77.2090
     if not (math.isfinite(target_lat) and math.isfinite(target_lon)):
         raise HTTPException(status_code=400, detail="lat and lon must be finite numbers")
-    target_city = city or "Delhi"
+    target_city = (city or "").strip() or "Delhi"
 
     try:
         url = f"https://api.open-meteo.com/v1/forecast?latitude={target_lat}&longitude={target_lon}&current_weather=true"
